@@ -354,6 +354,8 @@ extension UserProfile {
 }
 
 extension StudyPlan {
+    enum CodingKeys: String, CodingKey { case title, summary, weeklyFocus, units, createdAt }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(title: c.value(.title, ""), summary: c.value(.summary, ""),
