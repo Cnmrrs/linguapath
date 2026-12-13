@@ -78,7 +78,7 @@ struct LiveActivityLockScreenView: View {
     var body: some View {
         HStack(spacing: 14) {
             ZStack {
-                Circle().fill(LinearGradient(colors: [widgetBrand, widgetPink], startPoint: .topLeading, endPoint: .bottomTrailing))
+                Circle().fill(widgetBrand)
                 Text(context.attributes.targetFlag).font(.title)
             }
             .frame(width: 52, height: 52)

@@ -13,8 +13,8 @@ struct LinguaWidgetsBundle: WidgetBundle {
 
 // MARK: - Ortak
 
-let widgetBrand = Color(red: 0.42, green: 0.30, blue: 0.95)
-let widgetPink = Color(red: 0.95, green: 0.35, blue: 0.60)
+/// Uygulamadaki accentFill ile aynı (#4F4BD8, beyaz metin 6.31:1)
+let widgetBrand = Color(red: 0x4F / 255, green: 0x4B / 255, blue: 0xD8 / 255)
 let widgetFlame = Color(red: 1.0, green: 0.55, blue: 0.10)
 let widgetGold = Color(red: 1.0, green: 0.78, blue: 0.20)
 
@@ -61,7 +61,7 @@ struct StreakWidget: Widget {
         StaticConfiguration(kind: kind, provider: SnapshotProvider()) { entry in
             StreakWidgetView(entry: entry)
                 .containerBackground(for: .widget) {
-                    LinearGradient(colors: [widgetBrand, widgetPink], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    widgetBrand
                 }
                 .widgetURL(URL(string: "linguapath://lesson"))
         }

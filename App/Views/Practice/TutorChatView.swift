@@ -27,7 +27,7 @@ struct TutorChatView: View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 12) {
+                    LazyVStack(spacing: 6) {
                         scenarioHeader
                         ForEach($messages) { $message in
                             bubble($message)
@@ -42,13 +42,14 @@ struct TutorChatView: View {
                         }
                         if let errorText {
                             VStack(spacing: 8) {
-                                Text(errorText).font(.caption).foregroundStyle(Color.danger).multilineTextAlignment(.center)
-                                Button(T("Tekrar dene", "Retry")) { Task { await requestReply() } }.font(.caption.bold())
+                                Text(errorText).font(.footnote).foregroundStyle(Color.danger).multilineTextAlignment(.center)
+                                Button(T("Tekrar dene", "Try Again")) { Task { await requestReply() } }.font(.subheadline.weight(.semibold)).tint(Color.brand).frame(minHeight: 44)
                             }
                         }
                     }
-                    .padding()
+                    .padding(.horizontal, 12).padding(.vertical, 12)
                 }
+                .background(Color.groupedBackground)
                 .onChange(of: messages.count) { _, _ in
                     withAnimation { proxy.scrollTo(messages.last?.id, anchor: .bottom) }
                 }
@@ -65,6 +66,7 @@ struct TutorChatView: View {
                 Button { autoSpeak.toggle() } label: {
                     Image(systemName: autoSpeak ? "speaker.wave.2.fill" : "speaker.slash.fill")
                 }
+                .accessibilityLabel(autoSpeak ? T("Otomatik seslendirmeyi kapat", "Turn Off Auto Speak") : T("Otomatik seslendirmeyi aç", "Turn On Auto Speak"))
             }
         }
         .task {
@@ -81,10 +83,9 @@ struct TutorChatView: View {
 
     private var scenarioHeader: some View {
         VStack(spacing: 6) {
-            Text(scenario.emoji).font(.system(size: 44))
-            Text(scenario.title).font(.headline)
-            Text(T("Dokunarak çeviriyi gör · Hoparlörle dinle · Mikrofonla konuş", "Tap for translation · Listen · Speak with the mic"))
-                .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(scenario.emoji).font(.system(size: 34))
+            Text(T("Çeviri için mesaja dokun · Hoparlörle dinle · Mikrofonla konuş", "Tap a message for translation · Listen · Speak with the mic"))
+                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .padding(.bottom, 8)
     }
@@ -92,60 +93,80 @@ struct TutorChatView: View {
     @ViewBuilder
     private func bubble(_ message: Binding<ChatMessage>) -> some View {
         let m = message.wrappedValue
-        VStack(alignment: m.isUser ? .trailing : .leading, spacing: 6) {
-            HStack(alignment: .bottom, spacing: 8) {
+        VStack(alignment: m.isUser ? .trailing : .leading, spacing: 4) {
+            HStack(alignment: .bottom, spacing: 2) {
                 if m.isUser { Spacer(minLength: 40) }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(m.text).font(.body)
                     if m.showTranslation, let t = m.translation {
                         Divider()
-                        Text(t).font(.callout).foregroundStyle(m.isUser ? .white.opacity(0.85) : .secondary)
+                        Text(t).font(.subheadline).foregroundStyle(m.isUser ? .white.opacity(0.85) : .secondary)
                     }
                 }
-                .padding(12)
+                .padding(.horizontal, 14).padding(.vertical, 9)
                 .foregroundStyle(m.isUser ? .white : .primary)
-                .background(m.isUser ? AnyShapeStyle(LinearGradient.brand) : AnyShapeStyle(Color.card),
-                            in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .background(m.isUser ? Color.accentFill : Color.card,
+                            in: UnevenRoundedRectangle(topLeadingRadius: 19, bottomLeadingRadius: m.isUser ? 19 : 6,
+                                                       bottomTrailingRadius: m.isUser ? 6 : 19, topTrailingRadius: 19, style: .continuous))
+                .accessibilityHint(T("Çeviriyi göstermek için dokun", "Tap to show translation"))
                 .onTapGesture { message.wrappedValue.showTranslation.toggle() }
                 if !m.isUser {
                     Button { Speaker.shared.speak(m.text, language: target) } label: {
-                        Image(systemName: "speaker.wave.2.circle.fill").font(.title2).foregroundStyle(Color.gem)
+                        Image(systemName: "speaker.wave.2").font(.body).foregroundStyle(.secondary)
+                            .frame(width: 44, height: 44)
                     }
+                    .accessibilityLabel(T("Dinle", "Listen"))
                     Spacer(minLength: 30)
                 }
             }
             if let correction = m.correction, !correction.isEmpty {
-                Label(correction, systemImage: "pencil.circle.fill")
-                    .font(.caption)
-                    .padding(10)
-                    .background(Color.gold.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
+                Label(correction, systemImage: "pencil")
+                    .font(.footnote)
+                    .foregroundStyle(Color.warning)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Color.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .frame(maxWidth: .infinity, alignment: m.isUser ? .trailing : .leading)
             }
         }
     }
 
     private var inputBar: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .bottom, spacing: 8) {
             Button {
                 Task { await recognizer.toggle(locale: target.speechLocale) }
             } label: {
-                Image(systemName: recognizer.isRecording ? "stop.circle.fill" : "mic.circle.fill")
-                    .font(.system(size: 34))
-                    .foregroundStyle(recognizer.isRecording ? Color.danger : Color.brand)
+                Image(systemName: recognizer.isRecording ? "stop.fill" : "mic.fill")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(recognizer.isRecording ? Color.white : Color.primary)
+                    .frame(width: 44, height: 44)
+                    .background(recognizer.isRecording ? Color.dangerFill : Color.fill2, in: Circle())
                     .symbolEffect(.pulse, isActive: recognizer.isRecording)
             }
-            TextField(T("\(target.localizedName) yaz veya konuş…", "Type or speak in \(target.localizedName)…"), text: $input, axis: .vertical)
-                .lineLimit(1...4)
-                .padding(10)
-                .background(Color.card, in: RoundedRectangle(cornerRadius: 18))
-            Button {
-                Task { await send() }
-            } label: {
-                Image(systemName: "arrow.up.circle.fill").font(.system(size: 34))
+            .accessibilityLabel(T("Mikrofon", "Microphone"))
+            HStack(alignment: .bottom, spacing: 6) {
+                TextField(T("\(target.localizedName) yaz veya konuş", "Type or speak in \(target.localizedName)"), text: $input, axis: .vertical)
+                    .lineLimit(1...4)
+                    .padding(.vertical, 10)
+                    .padding(.leading, 14)
+                Button {
+                    Task { await send() }
+                } label: {
+                    Image(systemName: "arrow.up")
+                        .font(.body.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 36, height: 36)
+                        .background(Color.accentFill, in: Circle())
+                }
+                .padding(3)
+                .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isThinking)
+                .opacity(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isThinking ? 0.3 : 1)
+                .accessibilityLabel(T("Gönder", "Send"))
             }
-            .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isThinking)
+            .frame(minHeight: 44)
+            .background(Color.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color(.separator), lineWidth: 0.5))
         }
-        .padding(.horizontal)
+        .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(.bar)
     }

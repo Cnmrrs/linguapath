@@ -54,7 +54,7 @@ struct OnboardingFlow: View {
             if showsHeader { header }
             ScrollView {
                 content
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, 16)
                     .padding(.top, 12)
                     .padding(.bottom, 24)
                     .id(step)
@@ -64,28 +64,37 @@ struct OnboardingFlow: View {
             .scrollDismissesKeyboard(.interactively)
             if step != .generating { footer }
         }
+        .background(Color.groupedBackground.ignoresSafeArea())
         .id(draft.appLanguage)
-        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: step)
+        .animation(.spring(response: 0.4, dampingFraction: 1), value: step)
     }
 
     // MARK: Başlık
 
     private var header: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             Button { go(back: true) } label: {
-                Image(systemName: "chevron.left").font(.title3.bold()).foregroundStyle(.secondary)
+                Image(systemName: "chevron.left")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color.brand)
+                    .frame(width: 44, height: 44)
+                    .background(Color.fill2, in: Circle())
             }
+            .accessibilityLabel(T("Geri", "Back"))
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.gray.opacity(0.18))
-                    Capsule().fill(LinearGradient.brand)
+                    Capsule().fill(Color(.systemFill))
+                    Capsule().fill(Color.brand)
                         .frame(width: geo.size.width * Double(step.rawValue) / Double(Step.restriction.rawValue))
                 }
             }
-            .frame(height: 14)
+            .frame(height: 4)
+            Text("\(min(step.rawValue, Step.restriction.rawValue))/\(Step.restriction.rawValue)")
+                .font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+                .frame(minWidth: 32, alignment: .trailing)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
 
     // MARK: İçerik
@@ -120,10 +129,10 @@ struct OnboardingFlow: View {
 
     private var footerTitle: String {
         switch step {
-        case .welcome: return T("Başlayalım", "Let's start")
+        case .welcome: return T("Başlayalım", "Let's Start")
         case .ai: return draft.apiKey.isEmpty ? T("Şimdilik atla", "Skip for now") : T("Devam", "Continue")
-        case .restriction: return T("Planımı oluştur ✨", "Create my plan ✨")
-        case .preview: return T("Hadi başlayalım! 🚀", "Let's go! 🚀")
+        case .restriction: return T("Planımı oluştur", "Create My Plan")
+        case .preview: return T("Hadi başlayalım", "Let's Go")
         default: return T("Devam", "Continue")
         }
     }
@@ -136,7 +145,7 @@ struct OnboardingFlow: View {
                 go(back: false)
             }
         }
-        .buttonStyle(ChunkyButtonStyle(color: step == .preview ? .success : .brand))
+        .buttonStyle(PrimaryButtonStyle())
         .disabled(!canContinue)
         .padding(.horizontal, 20)
         .padding(.bottom, 12)
@@ -161,9 +170,8 @@ private struct StepTitle: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(emoji).font(.system(size: 44))
-            Text(title).font(.title.weight(.heavy))
-            if let subtitle { Text(subtitle).font(.callout).foregroundStyle(.secondary) }
+            Text(title).font(.largeTitle.weight(.bold))
+            if let subtitle { Text(subtitle).font(.body).foregroundStyle(.secondary) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.bottom, 8)
@@ -175,23 +183,19 @@ private struct WelcomeStep: View {
 
     var body: some View {
         VStack(spacing: 24) {
-            ZStack {
-                Circle().fill(LinearGradient.brand).frame(width: 150, height: 150).blur(radius: 30).opacity(0.5)
-                Text("🦉🌍").font(.system(size: 72))
-            }
-            .padding(.top, 40)
+            AppGlyph(size: 88)
+                .padding(.top, 24)
 
             VStack(spacing: 8) {
-                Text("LinguaPath").font(.system(size: 40, weight: .black, design: .rounded))
-                    .foregroundStyle(LinearGradient.brand)
-                Text(T("Amacına göre şekillenen, yapay zekâ destekli kişisel dil koçun.",
-                       "Your AI-powered personal language coach, shaped around your goal."))
+                Text(T("Hoş geldin", "Welcome")).font(.largeTitle.weight(.bold))
+                Text(T("Birkaç soruyla sana özel bir öğrenme planı hazırlayalım.",
+                       "A few questions and we'll build a learning plan just for you."))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                Text(T("Uygulama dili", "App language")).font(.caption.bold()).foregroundStyle(.secondary)
+                Text(T("Uygulama dili", "App language")).eyebrow().padding(.leading, 16)
                 HStack(spacing: 12) {
                     ForEach(AppLanguage.allCases) { lang in
                         SelectableCard(selected: draft.appLanguage == lang) {
@@ -208,11 +212,13 @@ private struct WelcomeStep: View {
                     }
                 }
 
-                Text(T("Sana nasıl hitap edelim? (isteğe bağlı)", "What should we call you? (optional)"))
-                    .font(.caption.bold()).foregroundStyle(.secondary).padding(.top, 8)
-                TextField(T("Adın", "Your name"), text: $draft.name)
-                    .padding(14)
-                    .background(Color.card, in: RoundedRectangle(cornerRadius: 14))
+                Text(T("Sana nasıl hitap edelim?", "What should we call you?"))
+                    .eyebrow().padding(.leading, 16).padding(.top, 12)
+                TextField(T("Adın (isteğe bağlı)", "Your name (optional)"), text: $draft.name)
+                    .textContentType(.givenName)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 50)
+                    .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.medium, style: .continuous))
             }
         }
     }
@@ -222,18 +228,19 @@ private struct TargetStep: View {
     @Bindable var draft: OnboardingDraft
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 8) {
             StepTitle(emoji: "🗺️", title: T("Hangi dili öğrenmek istiyorsun?", "Which language do you want to learn?"))
             ForEach(draft.appLanguage.learnableLanguages) { lang in
                 SelectableCard(selected: draft.target == lang) { draft.target = lang } content: {
                     HStack(spacing: 14) {
-                        Text(lang.flag).font(.system(size: 40))
-                        VStack(alignment: .leading) {
-                            Text(lang.localizedName).font(.title3.bold())
+                        Text(lang.flag).font(.system(size: 28))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(lang.localizedName).font(.body.weight(.medium))
                             Text("\(lang.nativeName) · \(lang.hello)").font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        if draft.target == lang { Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(Color.brand) }
+                        Image(systemName: draft.target == lang ? "checkmark.circle.fill" : "circle")
+                            .font(.title3).foregroundStyle(draft.target == lang ? Color.accentFill : Color(.tertiaryLabel))
                     }
                 }
             }
@@ -253,21 +260,25 @@ private struct GoalStep: View {
                 ForEach(LearningGoal.allCases) { goal in
                     SelectableCard(selected: draft.goal == goal) { draft.goal = goal } content: {
                         VStack(alignment: .leading, spacing: 6) {
-                            Image(systemName: goal.icon).font(.title2).foregroundStyle(Color.brand)
-                            Text(goal.title).font(.subheadline.bold()).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                            Text(goal.subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                            Image(systemName: goal.icon).font(.body.weight(.semibold))
+                                .foregroundStyle(draft.goal == goal ? .white : Color.brand)
+                                .frame(width: 36, height: 36)
+                                .background(draft.goal == goal ? Color.accentFill : Color.accentSoft, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
+                                .padding(.bottom, 4)
+                            Text(goal.title).font(.subheadline.weight(.semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                            Text(goal.subtitle).font(.footnote).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                         }
                         .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
                     }
                 }
             }
             if draft.goal != nil {
-                Text(T("Biraz daha anlatır mısın? (isteğe bağlı)", "Tell us a bit more (optional)")).font(.caption.bold()).foregroundStyle(.secondary).padding(.top, 8)
+                Text(T("Biraz daha anlatır mısın? (isteğe bağlı)", "Tell us a bit more (optional)")).eyebrow().padding(.leading, 16).padding(.top, 12)
                 TextField(T("Ör. Haziran'da Roma'ya gidiyorum, restoranlarda rahat konuşmak istiyorum", "e.g. Going to Rome in June, want to chat easily in restaurants"),
                           text: $draft.goalDetails, axis: .vertical)
                     .lineLimit(2...4)
-                    .padding(14)
-                    .background(Color.card, in: RoundedRectangle(cornerRadius: 14))
+                    .padding(.horizontal, 16).padding(.vertical, 14)
+                    .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.medium, style: .continuous))
             }
         }
     }
@@ -277,32 +288,30 @@ private struct SkillsStep: View {
     @Bindable var draft: OnboardingDraft
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 8) {
             StepTitle(emoji: "🧩", title: T("Neleri geliştirmek istersin?", "What do you want to improve?"),
                       subtitle: T("Birden fazla seçebilirsin.", "You can pick more than one."))
             ForEach(Skill.allCases) { skill in
                 let selected = draft.skills.contains(skill)
-                SelectableCard(selected: selected, color: skill.color) {
+                SelectableCard(selected: selected) {
                     if selected { draft.skills.remove(skill) } else { draft.skills.insert(skill) }
                 } content: {
                     HStack(spacing: 14) {
-                        Image(systemName: skill.icon)
-                            .font(.title2).foregroundStyle(.white)
-                            .frame(width: 48, height: 48)
-                            .background(skill.color, in: RoundedRectangle(cornerRadius: 12))
-                        VStack(alignment: .leading) {
-                            Text(skill.title).font(.headline)
-                            Text(skill.subtitle).font(.caption).foregroundStyle(.secondary)
+                        SkillBadge(skill: skill, size: 36)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(skill.title).font(.body.weight(.medium))
+                            Text(skill.subtitle).font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Image(systemName: selected ? "checkmark.square.fill" : "square")
-                            .font(.title2).foregroundStyle(selected ? skill.color : .secondary)
+                            .font(.title3).foregroundStyle(selected ? Color.accentFill : Color(.tertiaryLabel))
                     }
                 }
             }
-            Button(T("Hepsini seç", "Select all")) { draft.skills = Set(Skill.allCases) }
-                .font(.subheadline.bold())
-                .padding(.top, 4)
+            Button(T("Hepsini seç", "Select All")) { draft.skills = Set(Skill.allCases) }
+                .font(.body)
+                .tint(Color.brand)
+                .frame(minHeight: 44)
         }
     }
 }
@@ -311,12 +320,13 @@ private struct LevelStep: View {
     @Bindable var draft: OnboardingDraft
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             StepTitle(emoji: "📶", title: T("\(draft.target?.localizedName ?? "") seviyen ne?", "What's your \(draft.target?.localizedName ?? "") level?"))
             ForEach(ProficiencyLevel.allCases) { level in
                 SelectableCard(selected: draft.level == level) { draft.level = level } content: {
                     HStack {
-                        Text(level.cefr).font(.headline.monospaced()).foregroundStyle(Color.brand).frame(width: 40)
+                        Text(level.cefr).font(.subheadline.weight(.bold)).foregroundStyle(Color.brand)
+                            .frame(width: 44, height: 32).background(Color.fill2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         Text(level.title).font(.body.weight(.medium))
                         Spacer()
                     }
@@ -334,21 +344,20 @@ private struct DailyStep: View {
     private let optionsEN = ["Casual", "Regular", "Serious", "Intense", "Insane"]
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             StepTitle(emoji: "⏱️", title: T("Günlük hedefin ne olsun?", "What's your daily goal?"),
                       subtitle: T("Her gün en az bir ders + bu kadar dakika = seri devam eder.", "At least one lesson + this many minutes a day keeps your streak alive."))
             ForEach(Array(options.enumerated()), id: \.offset) { index, item in
                 SelectableCard(selected: draft.dailyMinutes == item.0) { draft.dailyMinutes = item.0 } content: {
                     HStack {
                         Text(item.1).font(.title2)
-                        Text(T(item.2, optionsEN[index])).font(.headline)
+                        Text(T(item.2, optionsEN[index])).font(.body.weight(.medium))
                         Spacer()
                         Text(T("\(item.0) dk / gün", "\(item.0) min / day")).foregroundStyle(.secondary)
                     }
                 }
             }
             DatePicker(T("Günlük hatırlatıcı", "Daily reminder"), selection: $draft.reminderTime, displayedComponents: .hourAndMinute)
-                .font(.headline)
                 .card()
                 .padding(.top, 8)
         }
@@ -399,11 +408,12 @@ private struct GeneratingStep: View {
         VStack(spacing: 28) {
             Spacer(minLength: 80)
             ZStack {
-                Circle().stroke(LinearGradient.brand, style: StrokeStyle(lineWidth: 8, lineCap: .round, dash: [20, 14]))
-                    .frame(width: 140, height: 140)
+                Circle().stroke(Color.fill2, lineWidth: 4).frame(width: 112, height: 112)
+                Circle().trim(from: 0, to: 0.25).stroke(Color.brand, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    .frame(width: 112, height: 112)
                     .rotationEffect(.degrees(rotate ? 360 : 0))
-                    .animation(.linear(duration: 3).repeatForever(autoreverses: false), value: rotate)
-                Text(draft.target?.flag ?? "🌍").font(.system(size: 64))
+                    .animation(.linear(duration: 1.1).repeatForever(autoreverses: false), value: rotate)
+                Text(draft.target?.flag ?? "🌍").font(.system(size: 48))
             }
             Text(T("Kişisel planın hazırlanıyor", "Building your personal plan")).font(.title2.bold())
             Text(tips[tipIndex]).foregroundStyle(.secondary).id(tipIndex).transition(.opacity)
@@ -437,14 +447,13 @@ private struct PlanPreviewStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let plan = draft.plan {
-                Text("🎉").font(.system(size: 50))
-                Text(plan.title).font(.title.weight(.heavy))
+                Text(plan.title).font(.largeTitle.weight(.bold))
                 Text(plan.summary).foregroundStyle(.secondary)
 
                 if let error = draft.planError {
                     Label(T("Yapay zekâya ulaşılamadı, temel plan oluşturuldu: \(error)", "Couldn't reach the AI, created a basic plan: \(error)"),
                           systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption).foregroundStyle(.orange)
+                        .font(.footnote).foregroundStyle(Color.warning)
                         .card()
                 }
 
@@ -452,8 +461,8 @@ private struct PlanPreviewStep: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(T("İlk haftalarda neler yapabileceksin", "What you'll be able to do soon")).font(.headline)
                         ForEach(plan.weeklyFocus, id: \.self) { item in
-                            Label(item, systemImage: "checkmark.seal.fill").font(.subheadline)
-                                .foregroundStyle(.primary)
+                            Label { Text(item) } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.success) }
+                                .font(.subheadline)
                         }
                     }
                     .card()
@@ -461,7 +470,7 @@ private struct PlanPreviewStep: View {
 
                 ForEach(Array(plan.units.enumerated()), id: \.element.id) { index, unit in
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(T("ÜNİTE \(index + 1)", "UNIT \(index + 1)")).font(.caption.weight(.heavy)).foregroundStyle(Color.brand)
+                        Text(T("Ünite \(index + 1)", "Unit \(index + 1)")).eyebrow()
                         Text(unit.title).font(.headline)
                         if !unit.description.isEmpty { Text(unit.description).font(.caption).foregroundStyle(.secondary) }
                         ForEach(unit.lessons) { lesson in

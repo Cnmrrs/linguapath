@@ -8,63 +8,83 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 18) {
-                    topBar
+                VStack(alignment: .leading, spacing: 12) {
+                    header
+                    chips
                     if SharedStore.shared.isLocked && !app.goalMetToday { lockedBanner }
                     dailyCard
                     continueCard
-                    if let plan = app.plan { PlanPathView(plan: plan) }
+                    if let plan = app.plan {
+                        Text(T("Yol haritan", "Your Path")).font(.title2.weight(.bold))
+                            .padding(.top, 16).padding(.leading, 4)
+                        PlanPathView(plan: plan)
+                    }
                     extendButton
                 }
-                .padding(.horizontal)
-                .padding(.bottom, 30)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
             }
-            .background(Color(.systemBackground))
+            .background(Color.groupedBackground)
             .toolbar(.hidden, for: .navigationBar)
             .task { await app.loadDailyMotivation() }
             .refreshable { app.syncShared() }
         }
     }
 
-    // MARK: Üst çubuk
+    // MARK: Başlık (web: tarih + büyük başlık)
 
-    private var topBar: some View {
-        HStack {
-            if let p = app.profile {
-                Text(p.target.flag).font(.system(size: 30))
-            }
-            Spacer()
-            StatPill(icon: "flame.fill", value: "\(app.currentStreak)", color: app.goalMetToday ? .flame : .gray)
-            StatPill(icon: "diamond.fill", value: "\(app.progress.gems)", color: .gem)
-            StatPill(icon: "bolt.fill", value: "\(app.progress.totalXP)", color: .gold)
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            Text(greeting).font(.largeTitle.weight(.bold))
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.top, 8)
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var chips: some View {
+        HStack(spacing: 8) {
+            StatPill(icon: "flame.fill", value: "\(app.currentStreak)", color: app.goalMetToday ? .flame : .secondary)
+                .accessibilityLabel(T("Seri: \(app.currentStreak) gün", "Streak: \(app.currentStreak) days"))
+            StatPill(icon: "diamond.fill", value: "\(app.progress.gems)", color: .gem)
+                .accessibilityLabel(T("Elmas: \(app.progress.gems)", "Gems: \(app.progress.gems)"))
+            StatPill(icon: "bolt.fill", value: "\(app.progress.totalXP)", color: .gold)
+                .accessibilityLabel("XP: \(app.progress.totalXP)")
+            if let p = app.profile {
+                HStack(spacing: 6) {
+                    Text(p.target.flag)
+                    Text(p.level.cefr).font(.subheadline.weight(.semibold))
+                }
+                .padding(.horizontal, 12).frame(minHeight: 32)
+                .background(Color.card, in: Capsule())
+            }
+        }
     }
 
     // MARK: Kilit uyarısı
 
     private var lockedBanner: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(T("Uygulamaların kilitli", "Your apps are locked"), systemImage: "lock.fill").font(.headline)
+            Label(T("Uygulamaların kilitli", "Your apps are locked"), systemImage: "lock.fill")
+                .font(.headline).foregroundStyle(Color.danger)
             Text(T("Günlük hedefini tamamla, kilit hemen kalksın. \(app.minutesLeftToday) dakika kaldı.",
                    "Complete your daily goal and they unlock immediately. \(app.minutesLeftToday) minutes left."))
-                .font(.subheadline)
-            Button {
+                .font(.subheadline).foregroundStyle(.secondary)
+            Button(T("Acil durum kilidini aç (\(ScreenTimeManager.emergencyUnlockCost) 💎)", "Emergency Unlock (\(ScreenTimeManager.emergencyUnlockCost) 💎)")) {
                 unlockConfirm = true
-            } label: {
-                Text(T("Acil durum: kilidi aç (\(ScreenTimeManager.emergencyUnlockCost) 💎)", "Emergency unlock (\(ScreenTimeManager.emergencyUnlockCost) 💎)"))
-                    .font(.caption.bold())
             }
-            .buttonStyle(.bordered)
-            .tint(.white)
+            .font(.subheadline.weight(.semibold))
+            .tint(Color.danger)
+            .frame(minHeight: 44)
         }
-        .foregroundStyle(.white)
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(LinearGradient(colors: [.danger, .brandPink], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 20))
+        .card()
         .confirmationDialog(T("Bugün için kilidi açmak istediğine emin misin? Serin bu şekilde korunmaz.", "Unlock for today? This won't keep your streak."),
                             isPresented: $unlockConfirm, titleVisibility: .visible) {
-            Button(T("Evet, \(ScreenTimeManager.emergencyUnlockCost) 💎 harca", "Yes, spend \(ScreenTimeManager.emergencyUnlockCost) 💎"), role: .destructive) {
+            Button(T("\(ScreenTimeManager.emergencyUnlockCost) 💎 harca ve aç", "Spend \(ScreenTimeManager.emergencyUnlockCost) 💎 and Unlock"), role: .destructive) {
                 if !app.emergencyUnlock() { app.toast = T("Yeterli elmasın yok 💎", "Not enough gems 💎") }
             }
         }
@@ -73,30 +93,31 @@ struct HomeView: View {
     // MARK: Günlük hedef kartı
 
     private var dailyCard: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 16) {
             ZStack {
-                RingView(progress: app.dailyProgress, lineWidth: 12)
+                RingView(progress: app.dailyProgress, lineWidth: 12, color: app.goalMetToday ? .success : .brand)
                 VStack(spacing: 0) {
                     if app.goalMetToday {
                         Image(systemName: "checkmark").font(.title.bold()).foregroundStyle(Color.success)
                     } else {
                         Text("\(app.minutesToday)").font(.title2.bold()).monospacedDigit()
-                        Text("/\(app.dailyGoalMinutes) " + T("dk", "min")).font(.caption2).foregroundStyle(.secondary)
+                        Text("/ \(app.dailyGoalMinutes) " + T("dk", "min")).font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
-            .frame(width: 90, height: 90)
+            .frame(width: 96, height: 96)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(T("Bugün \(app.minutesToday) / \(app.dailyGoalMinutes) dakika", "Today \(app.minutesToday) of \(app.dailyGoalMinutes) minutes"))
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text(greeting).font(.headline)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(T("Bugünkü hedef", "Today's Goal")).eyebrow()
+                Text(app.goalMetToday ? T("Hedef tamam", "Goal complete")
+                                      : T("\(app.minutesLeftToday) dakika kaldı", "\(app.minutesLeftToday) minutes to go"))
+                    .font(.headline)
                 Text(app.progress.motivationText ?? (app.profile.map { MotivationLibrary.daily(for: $0) } ?? ""))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if app.goalMetToday {
-                    Label(T("Bugünkü hedef tamam!", "Today's goal done!"), systemImage: "checkmark.seal.fill")
-                        .font(.caption.bold()).foregroundStyle(Color.success)
-                }
             }
         }
         .card()
@@ -107,36 +128,52 @@ struct HomeView: View {
         let name = app.profile?.name ?? ""
         let suffix = name.isEmpty ? "" : ", \(name)"
         switch hour {
-        case 5..<12: return T("Günaydın\(suffix)! ☀️", "Good morning\(suffix)! ☀️")
-        case 12..<18: return T("İyi günler\(suffix)! 👋", "Good afternoon\(suffix)! 👋")
-        default: return T("İyi akşamlar\(suffix)! 🌙", "Good evening\(suffix)! 🌙")
+        case 5..<12: return T("Günaydın\(suffix)", "Good morning\(suffix)")
+        case 12..<18: return T("İyi günler\(suffix)", "Good afternoon\(suffix)")
+        default: return T("İyi akşamlar\(suffix)", "Good evening\(suffix)")
         }
     }
 
-    // MARK: Devam kartı
+    // MARK: Sıradaki ders — imza öğesi, becerinin renginde
 
     @ViewBuilder
     private var continueCard: some View {
         if let next = app.nextLesson {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Label(next.skill.title, systemImage: next.skill.icon)
-                        .font(.caption.weight(.heavy))
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(.white.opacity(0.2), in: Capsule())
-                    Spacer()
-                    Label("\(next.estimatedMinutes) " + T("dk", "min"), systemImage: "clock").font(.caption.bold())
+            Button { app.activeLesson = next } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(T("Sıradaki ders", "Up Next")).font(.footnote.weight(.semibold)).textCase(.uppercase)
+                        Spacer()
+                        Label("\(next.estimatedMinutes) " + T("dk", "min"), systemImage: "clock").font(.subheadline)
+                    }
+                    .foregroundStyle(.white.opacity(0.92))
+                    Text(next.title).font(.title.weight(.bold)).multilineTextAlignment(.leading)
+                    if !next.objectives.isEmpty {
+                        Text(next.objectives.prefix(2).joined(separator: " · "))
+                            .font(.subheadline).foregroundStyle(.white.opacity(0.92)).lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                    HStack {
+                        Label(next.skill.title, systemImage: next.skill.icon)
+                            .font(.subheadline)
+                            .padding(.horizontal, 12).frame(minHeight: 30)
+                            .background(.black.opacity(0.18), in: Capsule())
+                        Spacer()
+                        Label(T("Başla", "Start"), systemImage: "play.fill")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 20).frame(minHeight: 44)
+                            .background(.white, in: Capsule())
+                    }
+                    .padding(.top, 12)
                 }
-                Text(next.title).font(.title2.weight(.heavy))
-                if !next.objectives.isEmpty {
-                    Text(next.objectives.prefix(2).joined(separator: " · ")).font(.subheadline).opacity(0.9).lineLimit(2)
-                }
-                Button(T("Derse başla", "Start lesson")) { app.activeLesson = next }
-                    .buttonStyle(ChunkyButtonStyle(color: .white, foreground: .brand))
+                .foregroundStyle(.white)
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(next.skill.color, in: RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
             }
-            .foregroundStyle(.white)
-            .padding(18)
-            .background(LinearGradient.brand, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .buttonStyle(.plain)
+            .accessibilityHint(T("Dersi başlatır", "Starts the lesson"))
         }
     }
 
@@ -151,9 +188,9 @@ struct HomeView: View {
                 Button {
                     Task { await app.extendPlan() }
                 } label: {
-                    if app.isExtendingPlan { ProgressView().tint(.white) } else { Text(T("Yeni üniteler oluştur ✨", "Create new units ✨")) }
+                    if app.isExtendingPlan { ProgressView().tint(.white) } else { Text(T("Yeni üniteler oluştur", "Create New Units")) }
                 }
-                .buttonStyle(ChunkyButtonStyle())
+                .buttonStyle(PrimaryButtonStyle())
                 .disabled(app.isExtendingPlan)
             }
             .card()
@@ -161,9 +198,9 @@ struct HomeView: View {
             Button {
                 Task { await app.extendPlan() }
             } label: {
-                Label(app.isExtendingPlan ? T("Oluşturuluyor…", "Creating…") : T("Planı uzat (+2 ünite)", "Extend plan (+2 units)"), systemImage: "plus.circle.fill")
+                Label(app.isExtendingPlan ? T("Oluşturuluyor…", "Creating…") : T("Planı uzat (+2 ünite)", "Extend Plan (+2 Units)"), systemImage: "plus.circle.fill")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(SecondaryButtonStyle())
             .disabled(app.isExtendingPlan)
         }
     }
@@ -174,88 +211,83 @@ struct HomeView: View {
     }
 }
 
-// MARK: - Ders yolu
+// MARK: - Ders yolu (web ile aynı: ünite başına gruplu liste)
 
 struct PlanPathView: View {
     @Environment(AppState.self) private var app
     let plan: StudyPlan
-    @State private var pulse = false
 
     var body: some View {
-        VStack(spacing: 22) {
+        VStack(spacing: 12) {
             ForEach(Array(plan.units.enumerated()), id: \.element.id) { unitIndex, unit in
-                VStack(spacing: 16) {
+                VStack(spacing: 0) {
                     unitHeader(unit, index: unitIndex)
                     ForEach(Array(unit.lessons.enumerated()), id: \.element.id) { lessonIndex, lesson in
-                        node(lesson, offsetIndex: unitIndex * 5 + lessonIndex)
+                        if lessonIndex > 0 { Divider().padding(.leading, 58) }
+                        row(lesson)
                     }
                 }
+                .padding(.vertical, 4)
+                .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
             }
         }
-        .onAppear { pulse = true }
     }
 
     private func unitHeader(_ unit: PlanUnit, index: Int) -> some View {
         let done = unit.lessons.filter(\.completed).count
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(T("ÜNİTE \(index + 1)", "UNIT \(index + 1)")).font(.caption.weight(.heavy)).opacity(0.8)
-            Text(unit.title).font(.title3.weight(.heavy))
-            if !unit.description.isEmpty { Text(unit.description).font(.caption).opacity(0.9).lineLimit(2) }
-            ProgressView(value: Double(done), total: Double(max(1, unit.lessons.count))).tint(.white).padding(.top, 4)
+        return HStack(alignment: .top, spacing: 12) {
+            ZStack {
+                RingView(progress: Double(done) / Double(max(1, unit.lessons.count)), lineWidth: 5)
+                Text("\(index + 1)").font(.subheadline.weight(.bold))
+            }
+            .frame(width: 44, height: 44)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(T("Ünite \(index + 1) · \(done)/\(unit.lessons.count)", "Unit \(index + 1) · \(done)/\(unit.lessons.count)")).eyebrow()
+                Text(unit.title).font(.headline)
+                if !unit.description.isEmpty {
+                    Text(unit.description).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }
+            Spacer(minLength: 0)
         }
-        .foregroundStyle(.white)
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(unitColor(index), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 8)
+        .accessibilityElement(children: .combine)
     }
 
-    private func unitColor(_ i: Int) -> Color {
-        [Color.brand, Color(red: 0.15, green: 0.65, blue: 0.55), Color(red: 0.95, green: 0.45, blue: 0.30), Color(red: 0.25, green: 0.55, blue: 0.95)][i % 4]
-    }
-
-    private func node(_ lesson: LessonSpec, offsetIndex: Int) -> some View {
+    private func row(_ lesson: LessonSpec) -> some View {
         let isCurrent = lesson.id == app.nextLesson?.id
         let isLocked = !lesson.completed && !isCurrent
-        let fill: Color = lesson.completed ? .gold : (isCurrent ? lesson.skill.color : Color.gray.opacity(0.3))
-
-        return VStack(spacing: 6) {
-            if isCurrent {
-                Text(T("BAŞLA", "START"))
-                    .font(.caption.weight(.heavy))
-                    .foregroundStyle(lesson.skill.color)
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Color.card, in: Capsule())
-                    .offset(y: pulse ? -3 : 3)
-                    .animation(.easeInOut(duration: 0.9).repeatForever(), value: pulse)
-            }
-            Button {
-                guard !isLocked else { Haptics.error(); return }
-                app.activeLesson = lesson
-            } label: {
+        return Button {
+            guard !isLocked else { Haptics.error(); return }
+            app.activeLesson = lesson
+        } label: {
+            HStack(spacing: 12) {
                 ZStack {
-                    Circle().fill(fill.opacity(0.6)).offset(y: 5)
-                    Circle().fill(fill)
-                    Image(systemName: lesson.completed ? "checkmark" : (isLocked ? "lock.fill" : lesson.skill.icon))
-                        .font(.system(size: 26, weight: .heavy))
-                        .foregroundStyle(isLocked ? Color.gray : .white)
+                    Circle().fill(lesson.completed ? Color.successFill : (isCurrent ? lesson.skill.color : Color.fill2))
+                    Image(systemName: lesson.completed ? "checkmark" : (isLocked ? "lock.fill" : "play.fill"))
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(isLocked ? Color.secondary : Color.white)
                 }
-                .frame(width: 72, height: 72)
-                .overlay {
-                    if isCurrent {
-                        Circle().stroke(lesson.skill.color.opacity(0.35), lineWidth: 8).frame(width: 90, height: 90)
-                            .scaleEffect(pulse ? 1.08 : 0.95)
-                            .animation(.easeInOut(duration: 1.1).repeatForever(), value: pulse)
-                    }
+                .frame(width: 30, height: 30)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(lesson.title)
+                        .font(isCurrent ? .body.weight(.semibold) : .body)
+                        .foregroundStyle(isLocked ? .secondary : .primary)
+                        .multilineTextAlignment(.leading)
+                    Label("\(lesson.skill.title) · \(lesson.estimatedMinutes) " + T("dk", "min"), systemImage: lesson.skill.icon)
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                if let score = lesson.bestScore, lesson.completed {
+                    Text("\(score)").font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(Color.success)
+                } else if isCurrent {
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                 }
             }
-            .buttonStyle(.plain)
-            Text(lesson.title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(isLocked ? .secondary : .primary)
-                .multilineTextAlignment(.center)
-                .frame(width: 160)
-                .lineLimit(2)
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .frame(minHeight: 56)
         }
-        .offset(x: sin(Double(offsetIndex) * 0.9) * 70)
+        .buttonStyle(PressableStyle())
+        .accessibilityValue(lesson.completed ? T("Tamamlandı", "Completed") : (isLocked ? T("Kilitli", "Locked") : T("Sıradaki", "Next")))
     }
 }

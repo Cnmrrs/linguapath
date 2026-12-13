@@ -202,7 +202,7 @@ struct AISettingsView: View {
                     app.toast = T("✅ Yapay zekâ ayarları kaydedildi", "✅ AI settings saved")
                     dismiss()
                 }
-                .buttonStyle(ChunkyButtonStyle())
+                .buttonStyle(PrimaryButtonStyle())
             }
             .padding()
         }

@@ -45,7 +45,7 @@ struct AIConfigForm: View {
                     }
                 }
                 .padding(12)
-                .background(Color.card, in: RoundedRectangle(cornerRadius: 12))
+                .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.medium, style: .continuous))
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -71,7 +71,7 @@ struct AIConfigForm: View {
                     }
                 }
                 .padding(12)
-                .background(Color.card, in: RoundedRectangle(cornerRadius: 12))
+                .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.medium, style: .continuous))
 
                 Link(destination: provider.keyURL) {
                     Label(T("\(provider.company) anahtarı nasıl alınır?", "Get a \(provider.company) key"), systemImage: "arrow.up.right.square")

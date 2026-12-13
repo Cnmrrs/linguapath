@@ -13,9 +13,9 @@ struct ExerciseContainer: View {
                     Image(systemName: icon)
                     Text(kindTitle)
                 }
-                .font(.caption.weight(.heavy))
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(Color.brand)
-                Text(exercise.instruction).font(.title3.weight(.bold))
+                Text(exercise.instruction).font(.title2.weight(.bold))
             }
 
             switch exercise.type {
@@ -84,16 +84,16 @@ struct GrammarTipView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Image(systemName: "lightbulb.max.fill").font(.title).foregroundStyle(Color.gold)
+                Image(systemName: "lightbulb.max.fill").font(.title2).foregroundStyle(Color.gold)
                 Text(exercise.instruction.isEmpty ? T("Gramer ipucu", "Grammar tip") : exercise.instruction)
-                    .font(.title2.weight(.heavy))
+                    .font(.title2.weight(.bold))
             }
             Text(exercise.prompt.replacingOccurrences(of: "\\n", with: "\n"))
                 .font(.body)
                 .lineSpacing(4)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
-                .background(Color.gold.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+                .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
             if let e = exercise.explanation, !e.isEmpty {
                 Text(e).font(.callout).foregroundStyle(.secondary)
             }
@@ -143,16 +143,17 @@ struct ChoiceExerciseView: View {
                 }
             }
             ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                SelectableCard(selected: selected == option, color: .gem) {
+                SelectableCard(selected: selected == option) {
                     guard !locked else { return }
                     response = .choice(option)
                 } content: {
                     HStack(spacing: 12) {
                         Text("\(index + 1)")
-                            .font(.caption.bold())
-                            .frame(width: 26, height: 26)
-                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.gray.opacity(0.35)))
-                        Text(option).font(.body.weight(.medium))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(selected == option ? Color.white : Color.secondary)
+                            .frame(width: 28, height: 28)
+                            .background(selected == option ? Color.accentFill : Color.fill2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        Text(option).font(.body)
                         Spacer()
                     }
                 }
@@ -181,13 +182,13 @@ struct TextAnswerView: View {
                 .focused($focused)
                 .textInputAutocapitalization(.sentences)
                 .autocorrectionDisabled()
-                .padding(14)
-                .background(Color.card, in: RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(focused ? Color.brand : .clear, lineWidth: 2))
+                .padding(.horizontal, 16).padding(.vertical, 14)
+                .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.medium, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous).stroke(focused ? Color.brand : .clear, lineWidth: 2))
                 .disabled(locked)
                 .onChange(of: text) { _, v in response = .text(v) }
             Text(T("İpucu: Klavyende \(target.localizedName) klavyesini ekleyebilirsin.", "Tip: You can add a \(target.localizedName) keyboard."))
-                .font(.caption2).foregroundStyle(.tertiary)
+                .font(.footnote).foregroundStyle(.secondary)
         }
         .onAppear { focused = true }
     }
@@ -218,12 +219,7 @@ struct ReorderExerciseView: View {
             .frame(minHeight: 100, alignment: .topLeading)
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                VStack(spacing: 46) {
-                    Divider(); Divider()
-                }
-                .padding(.top, 46), alignment: .top
-            )
+            .overlay(alignment: .bottom) { Divider() }
 
             FlowLayout(spacing: 8) {
                 ForEach(Array(words.enumerated()), id: \.offset) { i, word in
@@ -250,12 +246,11 @@ struct ReorderExerciseView: View {
     private func chip(_ text: String, filled: Bool, ghost: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(text)
-                .font(.body.weight(.semibold))
-                .padding(.horizontal, 14).padding(.vertical, 10)
+                .font(.body)
+                .padding(.horizontal, 16).frame(minHeight: 44)
                 .foregroundStyle(ghost ? .clear : .primary)
-                .background(ghost ? Color.gray.opacity(0.18) : Color(.systemBackground), in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.gray.opacity(ghost ? 0 : 0.35), lineWidth: 1.5))
-                .shadow(color: .black.opacity(ghost ? 0 : 0.06), radius: 0, y: 3)
+                .background(ghost ? Color.fill2 : Color.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .shadow(color: .black.opacity(ghost ? 0 : 0.08), radius: 0, y: 1)
         }
         .buttonStyle(.plain)
         .disabled(ghost)
@@ -321,7 +316,7 @@ struct ReadingExerciseView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("\(qi + 1). \(q.question)").font(.headline)
                     ForEach(q.options, id: \.self) { option in
-                        SelectableCard(selected: answers[qi] == option, color: .gem) {
+                        SelectableCard(selected: answers[qi] == option) {
                             guard !locked else { return }
                             answers[qi] = option
                             update()
@@ -363,7 +358,7 @@ struct ListeningExerciseView: View {
                 .lineLimit(2...5)
                 .autocorrectionDisabled()
                 .padding(14)
-                .background(Color.card, in: RoundedRectangle(cornerRadius: 14))
+                .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.medium, style: .continuous))
                 .disabled(locked)
                 .onChange(of: text) { _, v in response = .text(v) }
         }
@@ -396,7 +391,7 @@ struct SpeakingExerciseView: View {
                             .scaleEffect(pulse ? 1.15 : 0.9)
                             .animation(.easeInOut(duration: 0.8).repeatForever(), value: pulse)
                     }
-                    Circle().fill(recognizer.isRecording ? Color.danger : Color.brand).frame(width: 96, height: 96)
+                    Circle().fill(recognizer.isRecording ? Color.dangerFill : Color.accentFill).frame(width: 96, height: 96)
                     Image(systemName: recognizer.isRecording ? "stop.fill" : "mic.fill")
                         .font(.system(size: 38, weight: .bold)).foregroundStyle(.white)
                 }
@@ -411,7 +406,7 @@ struct SpeakingExerciseView: View {
 
             if !recognizer.transcript.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(T("Algılanan:", "Heard:")).font(.caption.bold()).foregroundStyle(.secondary)
+                    Text(T("Algılanan", "Heard")).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                     Text(recognizer.transcript).font(.body.weight(.medium))
                 }
                 .card()
@@ -462,7 +457,7 @@ struct WritingExerciseView: View {
                     .disabled(locked)
             }
             .padding(10)
-            .background(Color.card, in: RoundedRectangle(cornerRadius: 14))
+            .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.medium, style: .continuous))
             HStack {
                 Text(T("\(wordCount) kelime", "\(wordCount) words")).font(.caption).foregroundStyle(.secondary)
                 Spacer()
