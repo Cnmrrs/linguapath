@@ -210,7 +210,7 @@ export async function flush() {
   status({ syncing: true, error: null });
   try {
     await F.setDoc(F.doc(db, 'users', auth.currentUser.uid), {
-      profile: clean(snap.profile), plan: clean(snap.plan), progress: clean(snap.progress),
+      profile: clean(snap.profile), plan: clean(snap.plan), plans: clean(snap.plans || {}), progress: clean(snap.progress),
       device: deviceId, rev: Date.now(), updatedAt: F.serverTimestamp(), schema: 1,
     });
     status({ syncing: false, lastSync: Date.now() });

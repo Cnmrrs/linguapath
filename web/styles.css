@@ -576,3 +576,45 @@ label.row { cursor: pointer; }
 .col > .section-label { margin: 0 16px -16px; }
 .col > .footnote { margin: -16px 16px 0; }
 .chart .bar.zero { background: var(--fill); }
+
+/* ---------- Latin harfleriyle yazım ---------- */
+.translit { display: block; font-size: 15px; line-height: 20px; font-weight: 500; color: var(--label-2); letter-spacing: 0; margin-top: 2px; }
+.prompt-text .translit { font-size: 17px; margin-top: 6px; }
+.translit.tw { font-size: 12px; line-height: 15px; margin-top: 0; }
+.word .translit.tw { color: var(--label-2); }
+.word { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; }
+.translit.block { font-size: 15px; margin-top: 10px; font-style: italic; }
+.translit-inline { font-style: normal; color: var(--label-2); font-size: 0.9em; }
+.bubble .translit { font-size: 13px; line-height: 17px; opacity: 0.8; color: inherit; }
+.footnote.hint { display: flex; align-items: center; gap: 6px; margin: 0 4px; }
+.checkbox.num { font-size: 13px; font-weight: 700; }
+
+/* ---------- Öğretici kart ---------- */
+.kind.teach { color: var(--accent-text); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; }
+.learn-card { padding: 22px 20px; display: flex; flex-direction: column; gap: 14px; }
+.learn-word { display: flex; align-items: center; gap: 8px; font-size: 34px; line-height: 40px; font-weight: 800; letter-spacing: -0.4px; }
+.learn-word .translit { font-size: 19px; line-height: 24px; font-weight: 600; letter-spacing: 0; margin-top: 4px; }
+.learn-meaning { font-size: 22px; line-height: 28px; font-weight: 600; color: var(--accent-text); }
+.learn-example { padding: 12px 14px; border-radius: 14px; background: var(--fill-2); display: flex; flex-direction: column; gap: 4px; }
+.learn-example b { font-size: 17px; }
+.learn-example small { color: var(--label-2); font-size: 15px; }
+.learn-note { display: flex; gap: 8px; align-items: flex-start; margin: 0; color: var(--label-2); font-size: 15px; line-height: 20px; }
+.learn-note .ic { flex: none; margin-top: 2px; color: var(--accent-text); }
+
+/* ---------- Çoklu dil ---------- */
+.lang-chip-wrap { position: relative; }
+.chip-glass .ic { color: var(--label-2); }
+.lang-menu { position: absolute; right: 0; top: 52px; z-index: 30; min-width: 250px; border-radius: 22px; padding: 6px; display: flex; flex-direction: column; }
+.lang-menu button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border-radius: 16px; font-size: 17px; text-align: left; }
+.lang-menu button:hover, .lang-menu button:active { background: var(--fill-2); }
+.lang-menu .flag { font-size: 20px; width: 24px; display: grid; place-items: center; color: var(--accent-text); }
+.lang-menu small { color: var(--label-2); font-size: 13px; }
+.lang-menu button + button { margin-top: 0; }
+.row .flag { font-size: 26px; line-height: 1; }
+.lang-row { padding-right: 8px; }
+.lang-row .row-btn { display: flex; align-items: center; gap: 12px; text-align: left; min-height: 44px; }
+.cefr-seg button { padding: 0 4px; }
+.row.col-row { flex-wrap: wrap; gap: 10px; }
+.row.col-row .grow { min-width: 200px; }
+.word.ghost .translit { color: transparent; }
+.row.col-row .seg { width: 100%; }

@@ -12,8 +12,23 @@ export const TARGETS = {
   fr: { flag: '🇫🇷', name: () => T('Fransızca', 'French'), english: 'French', native: 'Français', speech: 'fr-FR', hello: 'Bonjour !' },
   it: { flag: '🇮🇹', name: () => T('İtalyanca', 'Italian'), english: 'Italian', native: 'Italiano', speech: 'it-IT', hello: 'Ciao!' },
   es: { flag: '🇪🇸', name: () => T('İspanyolca', 'Spanish'), english: 'Spanish', native: 'Español', speech: 'es-ES', hello: '¡Hola!' },
-  ru: { flag: '🇷🇺', name: () => T('Rusça', 'Russian'), english: 'Russian', native: 'Русский', speech: 'ru-RU', hello: 'Привет!' },
+  ru: { flag: '🇷🇺', name: () => T('Rusça', 'Russian'), english: 'Russian', native: 'Русский', speech: 'ru-RU', hello: 'Привет!', script: 'cyrillic' },
 };
+
+// ---------- Latin harfleriyle yazım (Kiril → Latin) ----------
+// Okuma-yazma gelişene kadar Rusça kelimeler Latin harfleriyle de gösterilir ve Latin harfleriyle yazılan cevaplar kabul edilir.
+const CYR = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'yo', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p',
+  р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch', ъ: '', ы: 'y', ь: "'", э: 'e', ю: 'yu', я: 'ya' };
+export const hasCyrillic = s => /[\u0400-\u04FF]/.test(String(s || ''));
+export function translit(s) {
+  return String(s ?? '').replace(/[\u0400-\u04FF]/g, ch => {
+    const lo = ch.toLowerCase();
+    const r = CYR[lo];
+    if (r == null) return ch;
+    return ch !== lo && r ? r[0].toUpperCase() + r.slice(1) : r;
+  });
+}
+export const usesScript = code => !!TARGETS[code]?.script;
 
 // ---------- Amaçlar ----------
 export const GOALS = {
@@ -178,7 +193,19 @@ export function fallbackPlan(p) {
   const skills = p.skills.length ? p.skills : SKILL_ORDER;
   let si = 0;
   const units = [];
-  for (let u = 0; u < 4; u++) {
+  // Latin olmayan alfabe + sıfırdan başlayan: önce alfabe ünitesi
+  if (TARGETS[p.target].script === 'cyrillic' && p.level === 'beginner') {
+    const parts = [
+      ['Tanıdık harfler: А К М О Т', 'Familiar letters: А К М О Т', 'Cyrillic letters that look and sound like Latin ones: А, К, М, О, Т, Е; first words like кот, мама, там'],
+      ['Yanıltıcı harfler: В Н Р С У Х', 'False friends: В Н Р С У Х', 'Cyrillic letters that look Latin but sound different: В, Н, Р, С, У, Х; words like нос, рот, сок'],
+      ['Yeni şekiller: Б Г Д Л П И', 'New shapes: Б Г Д Л П И', 'New Cyrillic letters: Б, Г, Д, Л, П, И, З, Ф; words like дом, да, привет'],
+      ['Özel sesler: Ж Ш Щ Ч Ц Ы', 'Special sounds: Ж Ш Щ Ч Ц Ы', 'Cyrillic letters for special sounds: Ж, Ш, Щ, Ч, Ц, Ы, Й; words like чай, школа, жить'],
+      ['Ё Ю Я Э ve yumuşak işaret', 'Ё Ю Я Э and the soft sign', 'Cyrillic vowels Ё, Ю, Я, Э and the signs Ь, Ъ; words like я, люблю, это; reading first simple sentences'],
+    ];
+    units.push({ id: uid(), title: T('Alfabe', 'The Alphabet'), description: T('Kiril harflerini adım adım öğren', 'Learn the Cyrillic letters step by step'),
+      lessons: parts.map(([tr, en, topic]) => ({ id: uid(), title: T(tr, en), skill: 'reading', topic, objectives: [], estimatedMinutes: p.dailyMinutes, completed: false, bestScore: null })) });
+  }
+  for (let u = units.length; u < 4; u++) {
     const lessons = [];
     for (let l = 0; l < 5; l++) {
       const topic = topics[(u * 5 + l) % topics.length];

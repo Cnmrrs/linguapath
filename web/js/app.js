@@ -39,8 +39,17 @@ const defaultProgress = () => ({
   recentMistakes: [], tutorMessages: 0, writingsDone: 0, speakingDone: 0, perfectLessons: 0, lessonsCompleted: 0,
   motivationDay: null, motivationText: null, word: null, history: [],
 });
-const blank = () => ({ profile: null, plan: null, progress: defaultProgress(), owner: null, ownerGuest: false, rev: 0 });
-const hydrate = j => ({ ...blank(), ...j, profile: j?.profile || null, plan: j?.plan || null, progress: { ...defaultProgress(), ...(j?.progress || {}) } });
+const blank = () => ({ profile: null, plan: null, plans: {}, progress: defaultProgress(), owner: null, ownerGuest: false, rev: 0 });
+// Çoklu dil: profile.languages = [{code, level}], aktif dil profile.target; diğer dillerin planları S.plans[code]
+function migrateProfile(p) {
+  if (!p) return null;
+  if (!Array.isArray(p.languages) || !p.languages.length) p.languages = [{ code: p.target, level: p.level }];
+  if (!p.languages.some(l => l.code === p.target)) p.languages.unshift({ code: p.target, level: p.level });
+  if (!p.translit) p.translit = 'both';
+  return p;
+}
+const hydrate = j => ({ ...blank(), ...j, profile: migrateProfile(j?.profile || null), plan: j?.plan || null, plans: j?.plans || {},
+  progress: { ...defaultProgress(), ...(j?.progress || {}) } });
 
 function load() {
   try { const j = JSON.parse(localStorage.getItem(STORE)); if (j) return hydrate(j); } catch { /* yok */ }
@@ -84,6 +93,25 @@ const allLessons = () => (S.plan?.units || []).flatMap(u => u.lessons);
 const nextLesson = () => allLessons().find(l => !l.completed) || null;
 const target = () => D.TARGETS[S.profile?.target || 'en'];
 const locale = () => (getLang() === 'tr' ? 'tr-TR' : 'en-US');
+// Latin harfleriyle yazım (Rusça vb.): 'both' = asıl yazı + altında Latin, 'latin' = yalnız Latin, 'off' = kapalı
+const scriptMode = () => (target().script ? S.profile?.translit || 'both' : 'off');
+const scriptOn = () => scriptMode() !== 'off';
+/** Tamamen hedef dilde olan metin: alt satırda Latin karşılığı */
+const tlb = (text, cls = '') => {
+  const m = scriptMode();
+  if (m === 'off' || !D.hasCyrillic(text)) return esc(text);
+  if (m === 'latin') return esc(D.translit(text));
+  return `${esc(text)}<span class="translit ${cls}">${esc(D.translit(text))}</span>`;
+};
+/** Tek satırlık metin (seçenek, kelime kutusu): 'both' modunda küçük ikinci satır */
+const tlw = text => tlb(text, 'tw');
+/** Karışık metin (açıklama, gramer): Kiril parçalarının yanına parantez içinde Latin */
+const tli = text => {
+  const m = scriptMode();
+  if (m === 'off' || !D.hasCyrillic(text)) return esc(text);
+  if (m === 'latin') return esc(D.translit(text));
+  return esc(text).replace(/[\u0400-\u04FF][\u0400-\u04FF'’\- ]*[\u0400-\u04FF]|[\u0400-\u04FF]/g, w => `${w} <i class="translit-inline">(${esc(D.translit(w))})</i>`);
+};
 
 function addActivity(xp, seconds, lessons, skill) {
   const d = { ...today() };
@@ -211,7 +239,7 @@ function stopListening() { if (recognizer) { try { recognizer.stop(); } catch { 
 // =====================================================================
 // Metin karşılaştırma ve değerlendirme
 // =====================================================================
-const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+const norm = s => String(scriptOn() ? D.translit(s).replace(/'/g, '') : s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
   .replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
 const same = (a, b) => norm(a) === norm(b);
 function similarity(a, b) {
@@ -318,7 +346,7 @@ const speakBtn = (text, slow = false, size = '') => `<button class="round-btn ${
 const skillBadge = (k, size = 40) => `<span class="skill-badge" style="--c:${D.SKILLS[k].color};width:${size}px;height:${size}px">${I(SKILL_ICON[k], Math.round(size * 0.5))}</span>`;
 const glyph = (size = 84) => `<div class="glyph" style="--s:${size}px"><span>Aa</span></div>`;
 const minutesLabel = m => T(`${m} dk`, `${m} min`);
-const APP_VERSION = 'v2.0';
+const APP_VERSION = 'v2.1';
 
 // =====================================================================
 // GİRİŞ / HESAP
@@ -463,13 +491,15 @@ const STEPS = ['welcome', 'target', 'goal', 'skills', 'level', 'daily', 'ai', 'g
 
 function newDraft() {
   const n = Cloud.state.user?.name?.split(' ')[0] || '';
-  return { name: n, appLanguage: getLang(), target: null, goal: null, goalDetails: '', skills: [], level: null, dailyMinutes: 10, plan: null, planError: null };
+  return { name: n, appLanguage: getLang(), targets: [], levels: {}, goal: null, goalDetails: '', skills: [], dailyMinutes: 10, plan: null, planError: null };
 }
 
 function profileFromDraft(d) {
-  return { name: d.name.trim(), appLanguage: d.appLanguage, target: d.target || D.APP_LANGS[d.appLanguage].targets[0], goal: d.goal || 'personal',
-    goalDetails: d.goalDetails, skills: D.SKILL_ORDER.filter(s => d.skills.includes(s)), level: d.level || 'beginner', dailyMinutes: d.dailyMinutes,
-    aiProvider: ui.aiForm.provider, aiModel: ui.aiForm.model };
+  const codes = d.targets.length ? d.targets : [D.APP_LANGS[d.appLanguage].targets[0]];
+  const languages = codes.map(code => ({ code, level: d.levels[code] || 'beginner' }));
+  return { name: d.name.trim(), appLanguage: d.appLanguage, target: codes[0], languages, goal: d.goal || 'personal',
+    goalDetails: d.goalDetails, skills: D.SKILL_ORDER.filter(s => d.skills.includes(s)), level: languages[0].level, dailyMinutes: d.dailyMinutes,
+    translit: 'both', aiProvider: ui.aiForm.provider, aiModel: ui.aiForm.model };
 }
 
 function newAIForm(provider = 'claude', model) {
@@ -479,10 +509,10 @@ function newAIForm(provider = 'claude', model) {
 function canContinue() {
   const d = ui.draft;
   switch (STEPS[ui.step]) {
-    case 'target': return !!d.target;
+    case 'target': return d.targets.length > 0;
     case 'goal': return !!d.goal;
     case 'skills': return d.skills.length > 0;
-    case 'level': return !!d.level;
+    case 'level': return d.targets.every(c => d.levels[c]);
     default: return true;
   }
 }
@@ -512,12 +542,14 @@ function renderOnboarding() {
         <input class="input" data-input="draftName" value="${esc(d.name)}" placeholder="${T('Adın (isteğe bağlı)', 'Your name (optional)')}" autocomplete="given-name">`;
       break;
     case 'target':
-      body = title(T('Hangi Dili Öğrenmek İstiyorsun?', 'Which Language Do You Want to Learn?'), T('İstediğin zaman Ayarlar’dan değiştirebilirsin.', 'You can change it anytime in Settings.')) + `<div class="list grouped">` +
-        D.APP_LANGS[d.appLanguage].targets.map(k => { const t = D.TARGETS[k]; return option({ act: 'obSet', attrs: `data-k="target" data-v="${k}"`, on: d.target === k,
-          lead: `<span class="flag">${t.flag}</span>`, title: t.name(), sub: `${t.native} · ${t.hello}` }); }).join('') + `</div>`;
+      body = title(T('Hangi Dilleri Öğrenmek İstiyorsun?', 'Which Languages Do You Want to Learn?'), T('Birden fazla seçebilirsin. İlk seçtiğinle başlarsın; diğerlerine istediğin an geçersin.', 'Pick one or more. You start with the first; switch to the others anytime.')) + `<div class="list grouped">` +
+        D.APP_LANGS[d.appLanguage].targets.map(k => { const t = D.TARGETS[k]; const i = d.targets.indexOf(k); const on = i >= 0;
+          return option({ act: 'obTarget', attrs: `data-v="${k}" role="checkbox" aria-checked="${on}"`, on,
+          lead: `<span class="flag">${t.flag}</span>`, title: t.name(), sub: `${t.native} · ${t.hello}${t.script ? ` · ${T('Latin harfleriyle de gösterilir', 'also shown in Latin letters')}` : ''}`,
+          trail: `<span class="checkbox ${on ? 'num' : ''}">${on ? (d.targets.length > 1 ? i + 1 : I('check', 16)) : ''}</span>` }); }).join('') + `</div>`;
       break;
     case 'goal': {
-      const tn = d.target ? D.TARGETS[d.target].name() : '';
+      const tn = d.targets.map(c => D.TARGETS[c].name()).join(', ');
       body = title(T(`${tn} Öğrenmek İstemenin Sebebi Ne?`, `Why Do You Want to Learn ${tn}?`), T('Programının tamamı bu cevaba göre şekillenecek.', 'Your whole program is shaped by this answer.')) +
         `<div class="tiles">${Object.entries(D.GOALS).map(([k, g]) => `
           <button class="tile ${d.goal === k ? 'on' : ''}" data-act="obSet" data-k="goal" data-v="${k}">
@@ -533,9 +565,17 @@ function renderOnboarding() {
         `</div><button class="link center-block" data-act="obAllSkills">${T('Hepsini seç', 'Select all')}</button>`;
       break;
     case 'level': {
-      const tn = d.target ? D.TARGETS[d.target].name() : '';
-      body = title(T(`${tn} Seviyen Nedir?`, `What's Your ${tn} Level?`)) + `<div class="list grouped">` +
-        Object.entries(D.LEVELS).map(([k, l]) => option({ act: 'obSet', attrs: `data-k="level" data-v="${k}"`, on: d.level === k, lead: `<span class="cefr">${l.cefr}</span>`, title: l.title() })).join('') + `</div>`;
+      if (d.targets.length <= 1) {
+        const c = d.targets[0];
+        const tn = c ? D.TARGETS[c].name() : '';
+        body = title(T(`${tn} Seviyen Nedir?`, `What's Your ${tn} Level?`)) + `<div class="list grouped">` +
+          Object.entries(D.LEVELS).map(([k, l]) => option({ act: 'obLevel', attrs: `data-c="${c}" data-v="${k}"`, on: d.levels[c] === k, lead: `<span class="cefr">${l.cefr}</span>`, title: l.title() })).join('') + `</div>`;
+      } else {
+        body = title(T('Seviyelerin Nedir?', "What Are Your Levels?"), T('Her dil için ayrı seç. A0 = hiç bilmiyorum.', 'Choose one for each language. A0 = none at all.')) +
+          d.targets.map(c => `<div class="section-label">${D.TARGETS[c].flag} ${D.TARGETS[c].name()}</div>
+            <div class="seg cefr-seg" role="radiogroup">${Object.entries(D.LEVELS).map(([k, l]) => `<button class="${d.levels[c] === k ? 'on' : ''}" role="radio" aria-checked="${d.levels[c] === k}" aria-label="${l.cefr} · ${esc(l.title())}" data-act="obLevel" data-c="${c}" data-v="${k}">${l.cefr}</button>`).join('')}</div>
+            <p class="footnote">${d.levels[c] ? esc(D.LEVELS[d.levels[c]].title()) : '&nbsp;'}</p>`).join('');
+      }
       break;
     }
     case 'daily':
@@ -546,7 +586,7 @@ function renderOnboarding() {
       body = title(T('Yapay Zekânı Bağla', 'Connect Your AI'), T('Plan, dersler, sohbet partneri ve geri bildirimler kendi API anahtarınla çalışır.', 'Your plan, lessons, conversation partner and feedback run on your own API key.')) + renderAIForm();
       break;
     case 'generating':
-      body = `<div class="generating"><div class="orb"><span>${d.target ? D.TARGETS[d.target].flag : ''}</span></div>
+      body = `<div class="generating"><div class="orb"><span>${d.targets[0] ? D.TARGETS[d.targets[0]].flag : ''}</span></div>
         <h2 class="title2">${T('Kişisel planın hazırlanıyor', 'Building your personal plan')}</h2>
         <p class="secondary" id="genTip">${T('Amacını analiz ediyorum…', 'Analyzing your goal…')}</p></div>`;
       break;
@@ -652,8 +692,14 @@ function todayRing(size = 176) {
 }
 const SKILL_SHORT = { speaking: () => T('Konuşma', 'Speak'), writing: () => T('Yazma', 'Write'), reading: () => T('Okuma', 'Read'), grammar: () => T('Gramer', 'Grammar') };
 const skillTile = (k, size = 44) => `<span class="skill-tile" style="--c:${D.SKILLS[k].color};--s:${size}px" aria-hidden="true">${I(SKILL_ICON[k], Math.round(size * 0.46))}</span>`;
-const langChip = () => `<button class="glass chip-glass" data-act="tab" data-v="settings" aria-label="${T('Dil ve seviye', 'Language and level')}: ${target().name()} ${D.LEVELS[S.profile.level].cefr}">
-  <b>${(S.profile.target || 'en').toUpperCase()}</b><small>${D.LEVELS[S.profile.level].cefr}</small></button>`;
+const langChip = () => {
+  const p = S.profile;
+  const menu = ui.langMenu ? `<div class="glass lang-menu" role="menu">${p.languages.map(l => `<button role="menuitemradio" aria-checked="${l.code === p.target}" data-act="switchLang" data-v="${l.code}">
+      <span class="flag">${D.TARGETS[l.code].flag}</span><span class="grow">${D.TARGETS[l.code].name()}</span><small>${D.LEVELS[l.level].cefr}</small>${l.code === p.target ? I('check', 16, 'accent') : ''}</button>`).join('')}
+      <button role="menuitem" data-act="editLangs"><span class="flag">${I('plus', 16)}</span><span class="grow">${T('Dil Ekle veya Düzenle', 'Add or Edit Languages')}</span></button></div>` : '';
+  return `<div class="lang-chip-wrap"><button class="glass chip-glass" data-act="langMenu" aria-haspopup="menu" aria-expanded="${!!ui.langMenu}" aria-label="${T('Dil ve seviye', 'Language and level')}: ${target().name()} ${D.LEVELS[p.level].cefr}">
+  <b>${target().flag} ${(p.target || 'en').toUpperCase()}</b><small>${D.LEVELS[p.level].cefr}</small>${p.languages.length > 1 ? I('chevronDown', 12) : ''}</button>${menu}</div>`;
+};
 
 function lessonRow(l, nextId, big = false) {
   const current = l.id === nextId, locked = !l.completed && !current;
@@ -687,6 +733,8 @@ function renderHome() {
 
   const nextCard = next ? `<section class="group"><h2 class="group-title">${T('Sıradaki Ders', 'Next Lesson')}</h2>
     <div class="list-card">${lessonRow(next, next.id, true)}</div></section>`
+    : ui.busy.regen ? `<section class="card empty"><span class="spinner large"></span><b>${T(`${target().name()} planın hazırlanıyor…`, `Building your ${target().name()} plan…`)}</b>
+      <p class="secondary sub">${T('Seviyene göre, en baştan öğreterek ilerleyen bir plan.', 'A plan matched to your level that teaches from the ground up.')}</p></section>`
     : S.plan ? `<section class="card empty"><span class="accent">${I('trophy', 28)}</span><b>${T('Planı bitirdin.', 'You finished the plan.')}</b>
       <p class="secondary sub">${T('Öğrendiklerine ve hatalarına göre yeni üniteler oluşturalım.', "Let's create new units based on what you learned and your mistakes.")}</p></section>`
     : `<section class="card empty"><span class="accent">${I('info', 28)}</span><b>${T('Henüz ders yok.', 'No lessons yet.')}</b>
@@ -802,12 +850,29 @@ function renderSettings() {
     return `${back}<h1 class="large-title">${T('Yapay Zekâ', 'AI')}</h1>${renderAIForm()}
       <button class="btn-tint wide" data-act="aiSave">${T('Kaydet', 'Save')}</button>`;
   }
+  if (ui.editing === 'langs') {
+    const langs = p.languages;
+    const avail = D.APP_LANGS[p.appLanguage].targets.filter(c => !langs.some(l => l.code === c));
+    const add = ui.addLang;
+    return `${back}<h1 class="large-title">${T('Dillerim', 'My Languages')}</h1>
+      <div class="list-card">${langs.map(l => { const t = D.TARGETS[l.code]; const on = l.code === p.target;
+        return `<div class="row lang-row ${on ? 'sel' : ''}"><button class="grow row-btn" data-act="switchLang" data-v="${l.code}" aria-pressed="${on}"><span class="flag">${t.flag}</span>
+          <span class="grow"><b>${t.name()}</b><small>${D.LEVELS[l.level].cefr} · ${D.LEVELS[l.level].title()}${S.plans[l.code] || on ? '' : ` · ${T('plan ilk açılışta hazırlanır', 'plan built on first open')}`}</small></span>${on ? `<span class="accent">${I('check', 20)}</span>` : ''}</button>
+          ${on ? '' : `<button class="icon-plain" data-act="removeLang" data-v="${l.code}" aria-label="${T(`${t.name()} dilini kaldır`, `Remove ${t.name()}`)}">${I('minus', 18)}</button>`}</div>`; }).join('')}</div>
+      <p class="footnote">${T('Bir dile dokunarak ona geç. Her dilin kendi planı ve seviyesi var; seri ve XP ortaktır.', 'Tap a language to switch to it. Each language has its own plan and level; streak and XP are shared.')}</p>
+      ${avail.length ? `<div class="section-label">${T('Dil Ekle', 'Add a Language')}</div>
+        <div class="list-card">${avail.map(c => `<button class="row" data-act="pickAddLang" data-v="${c}" aria-pressed="${add?.code === c}"><span class="flag">${D.TARGETS[c].flag}</span><span class="grow"><b>${D.TARGETS[c].name()}</b><small>${D.TARGETS[c].native}</small></span>${add?.code === c ? `<span class="accent">${I('check', 20)}</span>` : I('plus', 18, 'tertiary')}</button>`).join('')}</div>
+        ${add?.code ? `<div class="section-label">${T(`${D.TARGETS[add.code].name()} seviyen`, `Your ${D.TARGETS[add.code].name()} level`)}</div>
+          <div class="seg cefr-seg" role="radiogroup">${Object.entries(D.LEVELS).map(([k, l]) => `<button class="${add.level === k ? 'on' : ''}" role="radio" aria-checked="${add.level === k}" aria-label="${l.cefr} · ${esc(l.title())}" data-act="addLangLevel" data-v="${k}">${l.cefr}</button>`).join('')}</div>
+          <p class="footnote">${esc(D.LEVELS[add.level].title())}</p>
+          <button class="btn-tint wide" data-act="addLang">${T(`${D.TARGETS[add.code].name()} Ekle ve Başla`, `Add ${D.TARGETS[add.code].name()} and Start`)}</button>` : ''}` : ''}`;
+  }
   if (ui.editing === 'learning') {
     const e = ui.editProfile;
     const opt = (v, cur, label) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
     return `${back}<h1 class="large-title">${T('Dil ve Amaç', 'Language & Goal')}</h1>
       <div class="list-card form-group">
-        <label class="field-row"><span>${T('Dil', 'Language')}</span><select data-input="ep:target">${D.APP_LANGS[e.appLanguage].targets.map(k => opt(k, e.target, `${D.TARGETS[k].flag} ${D.TARGETS[k].name()}`)).join('')}</select></label>
+        <div class="field-row"><span>${T('Dil', 'Language')}</span><b class="reg">${D.TARGETS[e.target].flag} ${D.TARGETS[e.target].name()}</b></div>
         <label class="field-row"><span>${T('Seviye', 'Level')}</span><select data-input="ep:level">${Object.entries(D.LEVELS).map(([k, l]) => opt(k, e.level, `${l.cefr} · ${l.title()}`)).join('')}</select></label>
         <label class="field-row"><span>${T('Amaç', 'Goal')}</span><select data-input="ep:goal">${Object.entries(D.GOALS).map(([k, g]) => opt(k, e.goal, g.title())).join('')}</select></label>
       </div>
@@ -836,9 +901,11 @@ function renderSettings() {
 
   const learning = `<div class="section-label">${T('Öğrenme', 'Learning')}</div><div class="list-card">
       <div class="row static"><span class="grow"><b class="reg">${T('Uygulama Dili', 'App Language')}</b></span>${seg('setAppLang', p.appLanguage, Object.entries(D.APP_LANGS).map(([k, l]) => [k, l.native]), 'mini')}</div>
-      ${nav('editLearning', T('Öğrenilen Dil', 'Learning Language'), `${target().flag} ${target().name()}`)}
+      ${nav('editLangs', T('Dillerim', 'My Languages'), p.languages.map(l => D.TARGETS[l.code].flag).join(' '))}
       ${nav('editLearning', T('Seviye', 'Level'), `${D.LEVELS[p.level].cefr} ${D.LEVELS[p.level].title()}`)}
       ${nav('editLearning', T('Amaç', 'Goal'), D.GOALS[p.goal].title())}
+      ${p.languages.some(l => D.TARGETS[l.code].script) ? `<div class="row static col-row"><span class="grow"><b class="reg">${T('Latin Harfleri', 'Latin Letters')}</b><small>${T('Kiril alfabesini öğrenene kadar Rusça kelimeleri Latin harfleriyle de gör ve öyle yaz.', 'See Russian words in Latin letters too, and type them that way, until you learn Cyrillic.')}</small></span>
+        ${seg('setTranslit', p.translit || 'both', [['both', T('İkisi', 'Both')], ['latin', T('Latin', 'Latin')], ['off', T('Kapalı', 'Off')]], 'mini')}</div>` : ''}
       <div class="row static"><span class="grow"><b class="reg">${T('Günlük Hedef', 'Daily Goal')}</b></span><span class="tertiary num">${minutesLabel(p.dailyMinutes)}</span>
         <span class="stepper"><button data-act="stepDaily" data-v="-5" ${p.dailyMinutes <= 5 ? 'disabled' : ''} aria-label="${T('Azalt', 'Decrease')}">${I('minus', 16)}</button><i></i><button data-act="stepDaily" data-v="5" ${p.dailyMinutes >= 60 ? 'disabled' : ''} aria-label="${T('Artır', 'Increase')}">${I('plus', 16)}</button></span></div>
       <button class="row" data-act="regenPlan" ${ui.busy.regen ? 'disabled' : ''}><span class="grow"><b class="reg accent">${T('Planı Yeniden Oluştur', 'Regenerate Plan')}</b></span>${ui.busy.regen ? '<span class="spinner"></span>' : ''}</button>
@@ -900,7 +967,8 @@ function responseEmpty(r) {
   if (Array.isArray(r.value)) return r.value.length === 0 || r.value.some(v => !v);
   return !String(r.value || '').trim();
 }
-const canCheck = () => { const ex = lessonEx(); return ex.type === 'grammarTip' || !responseEmpty(ui.lesson.response); };
+const TEACH = ['grammarTip', 'learn'];
+const canCheck = () => { const ex = lessonEx(); return TEACH.includes(ex.type) || !responseEmpty(ui.lesson.response); };
 
 function renderLesson() {
   const L = ui.lesson;
@@ -926,8 +994,8 @@ function renderLesson() {
       <div class="lesson-body"><span class="skill-pill" style="--c:${sk.color}">${I(SKILL_ICON[L.spec.skill], 15)} ${sk.title()}</span>
         <h1 class="large-title">${esc(L.spec.title)}</h1>${c.intro ? `<p class="secondary lead">${esc(c.intro)}</p>` : ''}
         ${c.vocabulary.length ? `<div class="section-label">${T('Bu Dersin Kelimeleri', 'Words in This Lesson')}</div><div class="list-card">${c.vocabulary.map(v => `
-          <div class="row static vocab">${speakBtn(v.word)}<span class="grow"><b>${esc(v.word)}</b><small>${esc(v.meaning)}</small>${v.example ? `<small class="example">${esc(v.example)}</small>` : ''}</span></div>`).join('')}</div>` : ''}
-        <p class="tertiary sm">${T(`${c.exercises.length} alıştırma · yaklaşık ${L.spec.estimatedMinutes} dk`, `${c.exercises.length} exercises · about ${L.spec.estimatedMinutes} min`)}</p></div>
+          <div class="row static vocab">${speakBtn(v.word)}<span class="grow"><b>${tlb(v.word)}</b><small>${esc(v.meaning)}</small>${v.example ? `<small class="example">${tlb(v.example)}</small>` : ''}</span></div>`).join('')}</div>` : ''}
+        <p class="tertiary sm">${(() => { const n = c.exercises.filter(e => TEACH.includes(e.type)).length; return T(`${n} öğretici kart · ${c.exercises.length - n} alıştırma · yaklaşık ${L.spec.estimatedMinutes} dk`, `${n} teaching cards · ${c.exercises.length - n} exercises · about ${L.spec.estimatedMinutes} min`); })()}</p></div>
       ${glassDock(`<button class="btn-tint wide" data-act="beginLesson">${T('Başla', 'Start')}</button>`)}</div>`;
   }
   if (L.phase === 'done') return renderFinished(L.reward);
@@ -939,7 +1007,7 @@ function renderLesson() {
   let bottom;
   if (!L.check || L.check === 'checking') {
     bottom = glassDock(`<button class="btn-tint wide" id="checkBtn" data-act="check" ${canCheck() && !L.check ? '' : 'disabled'}>
-      ${L.check === 'checking' ? '<span class="spinner"></span>' : ex.type === 'grammarTip' ? T('Anladım', 'Got It') : T('Kontrol Et', 'Check')}</button>`);
+      ${L.check === 'checking' ? '<span class="spinner"></span>' : ex.type === 'grammarTip' ? T('Anladım', 'Got It') : ex.type === 'learn' ? T('Öğrendim', 'Got It') : T('Kontrol Et', 'Check')}</button>`);
   } else {
     bottom = renderFeedback(L.check);
   }
@@ -953,6 +1021,7 @@ const glassDock = inner => `<div class="dock"><div class="glass dock-glass">${in
 const closeBtn = act => `<button class="round-btn bar-btn" data-act="${act}" aria-label="${T('Kapat', 'Close')}">${I('x', 18)}</button>`;
 
 const KIND = {
+  learn: ['sparkles', () => T('Yeni kelime', 'New word')],
   grammarTip: ['bulb', () => T('Gramer ipucu', 'Grammar tip')], multipleChoice: ['list', () => T('Çoktan seçmeli', 'Multiple choice')],
   translate: ['globe', () => T('Çeviri', 'Translate')], fillBlank: ['pencil', () => T('Boşluk doldurma', 'Fill the blank')],
   reorder: ['shuffle', () => T('Cümle kur', 'Build the sentence')], reading: ['book', () => T('Okuma', 'Reading')],
@@ -960,7 +1029,10 @@ const KIND = {
 };
 
 function promptCard(text, speakable = true, fill = null) {
-  const html = fill !== null ? esc(text).replace('___', `<u class="blank">${fill ? esc(fill) : '&emsp;&emsp;'}</u>`) : esc(text);
+  const filled = fill !== null ? text.replace('___', fill || '___') : text;
+  let html = fill !== null ? esc(text).replace('___', `<u class="blank">${fill ? esc(fill) : '&emsp;&emsp;'}</u>`) : esc(text);
+  if (scriptMode() === 'latin' && D.hasCyrillic(filled)) html = fill !== null ? esc(D.translit(text)).replace('___', `<u class="blank">${fill ? esc(D.translit(fill)) : '&emsp;&emsp;'}</u>`) : esc(D.translit(text));
+  else if (scriptMode() === 'both' && D.hasCyrillic(filled)) html += `<span class="translit">${esc(D.translit(filled.replace(/___/g, '…')))}</span>`;
   return `<div class="card prompt"><div class="grow prompt-text">${html}</div>${speakable ? speakBtn(text.replace(/___/g, '…')) : ''}</div>`;
 }
 
@@ -969,37 +1041,45 @@ function renderExercise(ex, locked) {
   const r = L.response;
   const dis = locked ? 'disabled' : '';
   const tile = `<span class="skill-tile" style="--c:${D.SKILLS[L.spec.skill].color};--s:28px" aria-hidden="true">${I(KIND[ex.type]?.[0] || 'list', 15)}</span>`;
-  const head = ex.type === 'grammarTip' ? '' : `<div class="kind">${tile}<span><small>${KIND[ex.type][1]()}</small>${esc(ex.instruction || '')}</span></div>`;
+  const head = TEACH.includes(ex.type) ? '' : `<div class="kind">${tile}<span><small>${KIND[ex.type][1]()}</small>${esc(ex.instruction || '')}</span></div>`;
   const choices = (options, fill) => {
     const sel = r?.type === 'choice' ? r.value : null;
     return (ex.prompt ? promptCard(ex.prompt, !fill || !sel, fill ? sel || '' : null) : '') + `<div class="list" role="radiogroup">` + options.map((o, i) => `
-      <button class="option choice ${sel === o ? 'on' : ''}" data-act="choose" data-i="${i}" role="radio" aria-checked="${sel === o}" ${dis}><span class="grow"><b>${esc(o)}</b></span><span class="radio">${sel === o ? I('check', 13) : ''}</span></button>`).join('') + `</div>`;
+      <button class="option choice ${sel === o ? 'on' : ''}" data-act="choose" data-i="${i}" role="radio" aria-checked="${sel === o}" ${dis}><span class="grow"><b>${tlw(o)}</b></span><span class="radio">${sel === o ? I('check', 13) : ''}</span></button>`).join('') + `</div>`;
   };
+  const latinHint = scriptOn() ? `<p class="footnote hint">${I('info', 13)} ${T(`${target().name()} Kiril veya Latin harfleriyle yazabilirsin`, `You can type ${target().name()} in Cyrillic or Latin letters`)}</p>` : '';
   const textArea = (ph, rows = 3) => `<textarea class="input answer" rows="${rows}" data-input="answer" placeholder="${ph}" ${dis} autocapitalize="sentences" autocomplete="off" spellcheck="false">${esc(r?.value || '')}</textarea>`;
 
   let body = '';
   switch (ex.type) {
+    case 'learn':
+      body = `<div class="kind teach">${I('sparkles', 15)} ${T('Yeni', 'New')}</div>
+        <div class="card learn-card"><div class="learn-word"><span class="grow">${tlb(ex.word)}</span>${speakBtn(ex.word, false, 'md')}${speakBtn(ex.word, true, 'sm')}</div>
+          <div class="learn-meaning">${esc(ex.meaning)}</div>
+          ${ex.example ? `<div class="learn-example"><div class="row-gap"><span class="grow"><b>${tlb(ex.example)}</b></span>${speakBtn(ex.example, false, 'sm')}</div>${ex.exampleMeaning ? `<small>${esc(ex.exampleMeaning)}</small>` : ''}</div>` : ''}
+          ${ex.note ? `<p class="learn-note">${I('bulb', 15)} <span>${tli(ex.note)}</span></p>` : ''}</div>`;
+      break;
     case 'grammarTip':
-      body = `<div class="kind">${I('bulb', 15)} ${T('Gramer ipucu', 'Grammar tip')}</div><h2 class="title2">${esc(ex.instruction || T('Gramer ipucu', 'Grammar tip'))}</h2>
-        <div class="card tip">${esc(ex.prompt.replace(/\\n/g, '\n'))}</div>${ex.explanation ? `<p class="secondary">${esc(ex.explanation)}</p>` : ''}`;
+      body = `<div class="kind teach">${I('bulb', 15)} ${T('Gramer ipucu', 'Grammar tip')}</div><h2 class="title2">${tli(ex.instruction || T('Gramer ipucu', 'Grammar tip'))}</h2>
+        <div class="card tip">${tli(ex.prompt.replace(/\\n/g, '\n'))}</div>${ex.explanation ? `<p class="secondary">${tli(ex.explanation)}</p>` : ''}`;
       break;
     case 'multipleChoice': body = choices(ex.options || [], false); break;
-    case 'fillBlank': body = ex.options?.length ? choices(ex.options, true) : promptCard(ex.prompt) + textArea(T('Boşluğu doldur', 'Fill in the blank'), 2); break;
-    case 'translate': body = promptCard(ex.prompt) + textArea(T('Çevirini yaz', 'Type your translation')); break;
+    case 'fillBlank': body = ex.options?.length ? choices(ex.options, true) : promptCard(ex.prompt) + textArea(T('Boşluğu doldur', 'Fill in the blank'), 2) + latinHint; break;
+    case 'translate': body = promptCard(ex.prompt, D.hasCyrillic(ex.prompt) || !scriptOn()) + textArea(T('Çevirini yaz', 'Type your translation')) + latinHint; break;
     case 'reorder': {
       const words = ex.words || [];
       body = `<div class="card prompt"><div class="prompt-text">${esc(ex.prompt)}</div></div>
-        <div class="answer-line">${L.picked.map(i => `<button class="word" data-act="unpick" data-i="${i}" ${dis}>${esc(words[i])}</button>`).join('')}</div>
-        <div class="bank">${words.map((w, i) => L.picked.includes(i) ? `<span class="word ghost">${esc(w)}</span>` : `<button class="word" data-act="pick" data-i="${i}" ${dis}>${esc(w)}</button>`).join('')}</div>`;
+        <div class="answer-line">${L.picked.map(i => `<button class="word" data-act="unpick" data-i="${i}" ${dis}>${tlw(words[i])}</button>`).join('')}</div>
+        <div class="bank">${words.map((w, i) => L.picked.includes(i) ? `<span class="word ghost">${tlw(w)}</span>` : `<button class="word" data-act="pick" data-i="${i}" ${dis}>${tlw(w)}</button>`).join('')}</div>`;
       break;
     }
     case 'reading':
-      body = `<div class="card passage"><div class="row-gap">${speakBtn(ex.passage)}${speakBtn(ex.passage, true)}</div><p>${esc(ex.passage)}</p></div>` +
-        (ex.questions || []).map((q, qi) => `<h3 class="headline q">${qi + 1}. ${esc(q.question)}</h3><div class="list">${(q.options || []).map((o, oi) => `
-          <button class="option compact ${L.answers[qi] === o ? 'on' : ''}" data-act="readAns" data-q="${qi}" data-i="${oi}" ${dis}><span class="grow"><b>${esc(o)}</b></span><span class="radio">${L.answers[qi] === o ? I('check', 13) : ''}</span></button>`).join('')}</div>`).join('');
+      body = `<div class="card passage"><div class="row-gap">${speakBtn(ex.passage)}${speakBtn(ex.passage, true)}</div><p>${tlb(ex.passage, 'block')}</p></div>` +
+        (ex.questions || []).map((q, qi) => `<h3 class="headline q">${qi + 1}. ${tli(q.question)}</h3><div class="list">${(q.options || []).map((o, oi) => `
+          <button class="option compact ${L.answers[qi] === o ? 'on' : ''}" data-act="readAns" data-q="${qi}" data-i="${oi}" ${dis}><span class="grow"><b>${tlw(o)}</b></span><span class="radio">${L.answers[qi] === o ? I('check', 13) : ''}</span></button>`).join('')}</div>`).join('');
       break;
     case 'listening':
-      body = `<div class="listen">${speakBtn(ex.prompt, false, 'xl')}${speakBtn(ex.prompt, true, 'md')}</div>${textArea(T(`Duyduğunu ${target().name()} yaz`, `Type what you hear in ${target().name()}`), 2)}`;
+      body = `<div class="listen">${speakBtn(ex.prompt, false, 'xl')}${speakBtn(ex.prompt, true, 'md')}</div>${textArea(T(`Duyduğunu ${target().name()} yaz`, `Type what you hear in ${target().name()}`), 2)}${latinHint}`;
       break;
     case 'speaking':
       body = promptCard(ex.prompt) + `<div class="mic-wrap"><button class="mic ${L.listening ? 'rec' : ''}" data-act="mic" ${dis} aria-label="${T('Mikrofon', 'Microphone')}">${I(L.listening ? 'stop' : 'mic', 34)}</button>
@@ -1008,7 +1088,7 @@ function renderExercise(ex, locked) {
         ${locked ? '' : `<button class="link center-block" data-act="skipSpeak">${T('Şu an konuşamıyorum', "Can't speak right now")}</button>`}`;
       break;
     case 'writing':
-      body = `<div class="card prompt"><div class="prompt-text">${esc(ex.prompt)}</div></div>${textArea(T('Buraya yaz…', 'Write here…'), 7)}
+      body = `<div class="card prompt"><div class="prompt-text">${tli(ex.prompt)}</div></div>${textArea(T('Buraya yaz…', 'Write here…'), 7)}${latinHint}
         <div class="row-between tertiary xs"><span id="wc">${wordCount(r?.value)} ${T('kelime', 'words')}</span><span>${I('sparkles', 13)} ${T('Yapay zekâ değerlendirecek', 'AI will review it')}</span></div>`;
       break;
   }
@@ -1022,9 +1102,9 @@ function renderFeedback(res) {
   return `<div class="dock"><div class="glass feedback ${res.correct ? 'good' : 'bad'}" role="status">
     <div class="row-between"><b class="fb-title"><span class="fb-ic">${I(res.correct ? 'check' : 'x', 18)}</span>${title}</b>${res.score != null ? `<span class="score big">${res.score}</span>` : ''}</div>
     <div class="fb-body">
-      ${res.correctAnswer ? `<div><small>${T('Doğru cevap', 'Correct answer')}</small><div class="row-gap"><b class="grow">${esc(res.correctAnswer)}</b>${speakBtn(res.correctAnswer, false, 'sm')}</div></div>` : ''}
-      ${res.corrected ? `<div><small>${T('Düzeltilmiş hali', 'Corrected version')}</small><div>${esc(res.corrected)}</div></div>` : ''}
-      ${res.feedback ? `<div class="fb-text">${esc(res.feedback)}</div>` : ''}
+      ${res.correctAnswer ? `<div><small>${T('Doğru cevap', 'Correct answer')}</small><div class="row-gap"><b class="grow">${tlb(res.correctAnswer)}</b>${speakBtn(res.correctAnswer, false, 'sm')}</div></div>` : ''}
+      ${res.corrected ? `<div><small>${T('Düzeltilmiş hali', 'Corrected version')}</small><div>${tlb(res.corrected)}</div></div>` : ''}
+      ${res.feedback ? `<div class="fb-text">${tli(res.feedback)}</div>` : ''}
     </div>
     <button class="btn-tint wide" data-act="nextEx">${T('Devam', 'Continue')}</button></div></div>`;
 }
@@ -1066,7 +1146,7 @@ function confetti() {
 async function doCheck() {
   const L = ui.lesson;
   const ex = lessonEx();
-  if (ex.type === 'grammarTip') return nextExercise();
+  if (TEACH.includes(ex.type)) return nextExercise();
   stopListening();
   L.check = 'checking'; render();
   const res = await evaluateExercise(ex, L.response);
@@ -1156,10 +1236,10 @@ function renderChat() {
     <div class="chat-body" id="chatBody">
       <p class="chat-stamp">${new Intl.DateTimeFormat(locale(), { weekday: 'long', hour: '2-digit', minute: '2-digit' }).format(c.started)} · ${target().flag} ${target().name()}</p>
       ${c.messages.map((m, i) => `<div class="msg ${m.user ? 'me' : 'ai'}">
-        <div class="bubble-row"><div class="bubble" ${m.user ? '' : `data-act="toggleTr" data-i="${i}"`}>${esc(m.text)}</div>
+        <div class="bubble-row"><div class="bubble" ${m.user ? '' : `data-act="toggleTr" data-i="${i}"`}>${m.user ? esc(m.text) : tlb(m.text)}</div>
           ${m.user ? '' : `<button class="icon-plain" data-act="speak" data-text="${esc(m.text)}" aria-label="${T('Dinle', 'Listen')}">${I('speaker', 17)}</button>`}</div>
         ${!m.user && m.show && m.translation ? `<small class="tr">${esc(m.translation)}</small>` : ''}
-        ${m.correction ? `<div class="correction"><i></i><span><b>${T('İpucu', 'Tip')}:</b> ${esc(m.correction)}</span></div>` : ''}</div>`).join('')}
+        ${m.correction ? `<div class="correction"><i></i><span><b>${T('İpucu', 'Tip')}:</b> ${tli(m.correction)}</span></div>` : ''}</div>`).join('')}
       ${c.thinking ? '<div class="msg ai"><div class="bubble typing" aria-label="…"><i></i><i></i><i></i></div></div>' : ''}
       ${c.error ? `<div class="center-col"><p class="form-error">${esc(c.error)}</p><button class="link" data-act="retryChat">${T('Tekrar Dene', 'Retry')}</button></div>` : ''}
     </div>
@@ -1260,7 +1340,7 @@ function render() {
 // OLAYLAR
 // =====================================================================
 function resetUI() {
-  Object.assign(ui, { route: 'home', unit: null, step: 0, draft: null, aiForm: null, lesson: null, chat: null, editing: null, editProfile: null, authSheet: false, authForm: null });
+  Object.assign(ui, { route: 'home', unit: null, langMenu: false, addLang: null, step: 0, draft: null, aiForm: null, lesson: null, chat: null, editing: null, editProfile: null, authSheet: false, authForm: null });
 }
 
 const actions = {
@@ -1313,7 +1393,9 @@ const actions = {
     render();
   },
   // --- onboarding
-  obLang: el => { ui.draft.appLanguage = el.dataset.v; setLang(el.dataset.v); if (ui.draft.target && !D.APP_LANGS[el.dataset.v].targets.includes(ui.draft.target)) ui.draft.target = null; render(); },
+  obLang: el => { ui.draft.appLanguage = el.dataset.v; setLang(el.dataset.v); ui.draft.targets = ui.draft.targets.filter(c => D.APP_LANGS[el.dataset.v].targets.includes(c)); render(); },
+  obTarget: el => { const t = ui.draft.targets; const i = t.indexOf(el.dataset.v); i >= 0 ? t.splice(i, 1) : t.push(el.dataset.v); render(); },
+  obLevel: el => { ui.draft.levels[el.dataset.c] = el.dataset.v; render(); },
   obSet: el => { ui.draft[el.dataset.k] = el.dataset.v; render(); },
   obSkill: el => { const s = ui.draft.skills; const i = s.indexOf(el.dataset.v); i >= 0 ? s.splice(i, 1) : s.push(el.dataset.v); render(); },
   obAllSkills: () => { ui.draft.skills = [...D.SKILL_ORDER]; render(); },
@@ -1323,7 +1405,7 @@ const actions = {
     const step = STEPS[ui.step];
     if (step === 'preview') {
       S.profile = profileFromDraft(ui.draft);
-      S.plan = ui.draft.plan;
+      S.plan = ui.draft.plan; S.plans = {};
       save();
       ui.draft = null; ui.step = 0; ui.route = 'home';
       render();
@@ -1352,7 +1434,7 @@ const actions = {
     save(); ui.editing = null; toast(T('Yapay zekâ ayarları kaydedildi', 'AI settings saved'), 'check'); render();
   },
   // --- gezinme
-  tab: el => { ui.route = el.dataset.v; ui.editing = null; render(); window.scrollTo(0, 0); },
+  tab: el => { ui.route = el.dataset.v; ui.editing = null; ui.langMenu = false; render(); window.scrollTo(0, 0); },
   startLesson: el => { const l = allLessons().find(x => x.id === el.dataset.id); if (l) openLesson(l); },
   lockedNode: () => { toast(T('Önce önceki dersleri tamamla', 'Finish the previous lessons first'), 'lock'); navigator.vibrate?.(30); },
   extendPlan: async () => {
@@ -1413,10 +1495,28 @@ const actions = {
   epDaily: el => { ui.editProfile.dailyMinutes = Number(el.dataset.v); render(); },
   epSave: () => {
     const old = S.profile, e = ui.editProfile;
-    const needsPlan = ['target', 'goal', 'level', 'goalDetails'].some(k => old[k] !== e[k]) || old.skills.join() !== e.skills.join();
+    const needsPlan = ['goal', 'level', 'goalDetails'].some(k => old[k] !== e[k]) || old.skills.join() !== e.skills.join();
+    e.languages = e.languages.map(l => (l.code === e.target ? { ...l, level: e.level } : l));
+    if (old.goal !== e.goal || old.skills.join() !== e.skills.join()) S.plans = {}; // diğer dillerin planları yeni amaçla yeniden hazırlanır
     S.profile = e; save(); ui.editing = null; render();
-    if (needsPlan) regenPlan(old.target !== e.target);
+    if (needsPlan) regenPlan(false);
   },
+  editLangs: () => { ui.editing = 'langs'; ui.addLang = null; ui.langMenu = false; ui.route = 'settings'; render(); window.scrollTo(0, 0); },
+  langMenu: () => { ui.langMenu = !ui.langMenu; render(); },
+  switchLang: el => { ui.langMenu = false; switchLang(el.dataset.v); },
+  removeLang: el => {
+    const p = S.profile, c = el.dataset.v;
+    if (c === p.target || !confirm(T(`${D.TARGETS[c].name()} listenden kaldırılsın mı? O dilin planı silinir.`, `Remove ${D.TARGETS[c].name()}? Its plan will be deleted.`))) return;
+    p.languages = p.languages.filter(l => l.code !== c); delete S.plans[c]; save(); render();
+  },
+  pickAddLang: el => { ui.addLang = { code: el.dataset.v, level: ui.addLang?.level || 'beginner' }; render(); },
+  addLangLevel: el => { ui.addLang.level = el.dataset.v; render(); },
+  addLang: () => {
+    const a = ui.addLang; if (!a?.code) return;
+    S.profile.languages.push({ code: a.code, level: a.level }); ui.addLang = null;
+    switchLang(a.code);
+  },
+  setTranslit: el => { S.profile.translit = el.dataset.v; save(); render(); },
   regenPlan: () => regenPlan(false),
   stepDaily: el => { S.profile.dailyMinutes = Math.min(60, Math.max(5, S.profile.dailyMinutes + Number(el.dataset.v))); evaluateGoal(); save(); render(); },
   pickUnit: el => { ui.unit = Number(el.dataset.v); render(); },
@@ -1424,12 +1524,13 @@ const actions = {
   setGlass: el => { localStorage.setItem('lp-glass', el.dataset.v); applyPrefs(); render(); },
   toggleRefract: () => { localStorage.setItem('lp-refract', prefs.refract ? '0' : '1'); applyPrefs(); render(); },
   setAppLang: el => {
-    const p = S.profile; p.appLanguage = el.dataset.v;
-    let changed = false;
-    if (p.target === el.dataset.v) { p.target = D.APP_LANGS[el.dataset.v].targets[0]; changed = true; }
+    const p = S.profile, ui2 = el.dataset.v; p.appLanguage = ui2;
+    // Arayüz dili artık öğrenilen dillerden biri olamaz
+    p.languages = p.languages.filter(l => l.code !== ui2); delete S.plans[ui2];
+    if (!p.languages.length) p.languages = [{ code: D.APP_LANGS[ui2].targets[0], level: p.level }];
     P().motivationDay = null;
+    if (p.target === ui2) { switchLang(p.languages[0].code, true); loadMotivation(); return; }
     save(); render(); loadMotivation();
-    if (changed) regenPlan(true);
   },
   exportData: () => {
     const { profile, plan, progress } = S;
@@ -1448,6 +1549,20 @@ function updateReorder() {
   const L = ui.lesson, ex = lessonEx();
   L.response = L.picked.length ? { type: 'text', value: L.picked.map(i => ex.words[i]).join(' ') } : null;
   render();
+}
+
+/** Aktif dili değiştirir: mevcut planı saklar, hedef dilin planını getirir (yoksa hazırlar). */
+function switchLang(code, force = false) {
+  const p = S.profile;
+  if (!force && code === p.target) { render(); return; }
+  if (S.plan && p.target !== code && p.languages.some(l => l.code === p.target)) S.plans[p.target] = S.plan;
+  const entry = p.languages.find(l => l.code === code) || { code, level: 'beginner' };
+  p.target = code; p.level = entry.level;
+  S.plan = S.plans[code] || null; delete S.plans[code];
+  ui.unit = null; ui.editing = null; ui.route = 'home'; P().motivationDay = null;
+  save();
+  toast(T(`${D.TARGETS[code].name()} aktif`, `${D.TARGETS[code].name()} is active`), 'globe');
+  if (!S.plan) regenPlan(true); else render();
 }
 
 async function regenPlan(replaceOnFailure) {
@@ -1470,6 +1585,7 @@ async function loadMotivation() {
 }
 
 document.addEventListener('click', e => {
+  if (ui.langMenu && !e.target.closest('.lang-chip-wrap')) { ui.langMenu = false; render(); return; }
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
   const fn = actions[el.dataset.act];

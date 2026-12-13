@@ -58,6 +58,7 @@ const P = {
   gearFill: '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="M10.3 2h3.4l.6 2.7 1.8.8 2.4-1.5 2.4 2.4-1.5 2.4.8 1.8 2.7.6v3.4l-2.7.6-.8 1.8 1.5 2.4-2.4 2.4-2.4-1.5-1.8.8-.6 2.7h-3.4l-.6-2.7-1.8-.8-2.4 1.5-2.4-2.4 1.5-2.4-.8-1.8L1.5 13.7v-3.4l2.7-.6.8-1.8-1.5-2.4 2.4-2.4 2.4 1.5 1.8-.8ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Z"/>',
   info: '<circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="M12 11v6M12 7.5v.1" stroke="#fff" stroke-width="2.2"/>',
   minus: '<path d="M5 12h14"/>',
+  chevronDown: '<path d="m6 9 6 6 6-6"/>',
   // Amaç ikonları
   plane: '<path d="M10.5 13.5 3 11l1.5-1.5 8 .5 4-4.5a2.1 2.1 0 0 1 3 3L15 13l.5 8L14 22.5l-2.5-7.5M7 17l-3 .5L3 16l3-1"/>',
   briefcase: '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>',

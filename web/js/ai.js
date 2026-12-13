@@ -97,6 +97,7 @@ function ctx(p) {
     `- Skills they want to focus on: ${p.skills.join(', ')}.`,
     `- Daily study time: ${p.dailyMinutes} minutes.`,
   ];
+  if (TARGETS[p.target].script && p.translit !== 'off') lines.push(`- The learner is still learning the ${TARGETS[p.target].script} alphabet. They may type ${TARGETS[p.target].english} in Latin transliteration (e.g. "privet" for "привет"); treat correctly transliterated answers exactly like answers in the native script. The app shows transliteration itself, so write ${TARGETS[p.target].english} content in its normal script.`);
   if (p.goalDetails?.trim()) lines.push(`- Their goal in their own words: "${p.goalDetails.trim()}"`);
   if (p.name) lines.push(`- Name: ${p.name}`);
   return lines.join('\n');
@@ -130,6 +131,8 @@ RULES:
 - "topic": a precise English description of the lesson content (vocabulary themes, grammar points, situations) for a lesson generator.
 - "summary": 2-3 warm, motivating sentences explaining why this plan fits their goal.
 - "weeklyFocus": 3-4 concrete things they will be able to do after the first weeks.
+- Teach progressively: lesson 1 assumes ONLY what the level says. A0 means the learner knows nothing — start with greetings, sounds and the most basic words, and introduce only a few new things per lesson.${TARGETS[p.target].script && p.level === 'beginner' ? `
+- The target language uses the ${TARGETS[p.target].script} alphabet and the learner cannot read it yet: unit 1 MUST teach the alphabet step by step (5 "reading" lessons, a few letters each, with simple words made only from letters already taught). Its "topic" must list the exact letters.` : ''}
 
 JSON schema:
 {"title": string, "summary": string, "weeklyFocus": [string],
@@ -166,13 +169,14 @@ const MIX = {
   grammar: 'Start with 1 clear "grammarTip", then "fillBlank", "multipleChoice", "reorder" and "translate" items practising exactly that structure; end with 1 "listening".',
 };
 
-const TYPES = ['grammarTip', 'multipleChoice', 'translate', 'fillBlank', 'reorder', 'reading', 'listening', 'speaking', 'writing'];
+const TYPES = ['learn', 'grammarTip', 'multipleChoice', 'translate', 'fillBlank', 'reorder', 'reading', 'listening', 'speaking', 'writing'];
 function normType(t) {
   const k = String(t || '').toLowerCase().replace(/[^a-z]/g, '');
   return TYPES.find(x => x.toLowerCase() === k) || null;
 }
 function validEx(e) {
   switch (e.type) {
+    case 'learn': return !!e.word && !!e.meaning;
     case 'grammarTip': return !!e.prompt;
     case 'multipleChoice': return Array.isArray(e.options) && e.options.length >= 2 && e.answer != null;
     case 'fillBlank': case 'translate': case 'listening': case 'speaking': return e.answer != null && !!e.prompt;
@@ -186,7 +190,9 @@ function validEx(e) {
 export async function generateLesson(spec, p, mistakes) {
   const ui = APP_LANGS[p.appLanguage].english;
   const tl = TARGETS[p.target].english;
-  const count = Math.min(14, Math.max(6, Math.round(spec.estimatedMinutes * 0.8)));
+  const beginner = ['beginner', 'a1'].includes(p.level);
+  const count = Math.min(16, Math.max(8, Math.round(spec.estimatedMinutes * (beginner ? 1.1 : 0.8))));
+  const alphabet = TARGETS[p.target].script && /alphabet|letter/i.test(`${spec.topic} ${spec.title}`);
   const review = !mistakes.length || spec.isAdHoc ? '' : '\nAlso weave in 1-2 items that recycle these recent mistakes:\n' + mistakes.slice(0, 6).join('\n');
   const system = `You are an expert ${tl} teacher who creates engaging, accurate, level-appropriate interactive lessons for a language-learning app. Content must be natural, correct ${tl}. You always answer with strict JSON.`;
   const user = `${ctx(p)}
@@ -199,6 +205,13 @@ LESSON
 - Length: about ${spec.estimatedMinutes} minutes → exactly ${count} exercises.
 - Exercise mix: ${MIX[spec.skill]}${review}
 
+PEDAGOGY — THE MOST IMPORTANT RULE: this is a lesson that TEACHES, not a test. Teach first, then practise.
+- Every new word, phrase or letter must be introduced in a "learn" item (and every new structure in a "grammarTip") BEFORE any exercise asks about it. Never test something that was not taught in this lesson${beginner ? '' : ' or that a learner at this level would not already know'}.
+- Work in small cycles: teach 2-3 items → recognise them (multipleChoice: ${tl} → meaning in ${ui}) → recall (meaning → ${tl}, fillBlank) → produce (reorder, translate, speaking). Practice sentences use only words taught so far${beginner ? ' (plus the very simplest function words, which must also be taught first)' : ''}.
+- ${beginner ? 'At least 40% of the items are "learn"/"grammarTip". Keep sentences very short (2-5 words). The first item is always a "learn" item.' : 'Introduce new vocabulary with 3-5 "learn" items before using it.'}
+- Every "explanation" briefly says WHY the answer is right, so the learner learns from mistakes.${alphabet ? `
+- ALPHABET LESSON: "learn" items teach single letters. "word" = the letter in upper and lower case (e.g. "Д д"), "meaning" = how it sounds explained for a ${ui} speaker, "example" = a short word using only letters taught so far, "exampleMeaning" its meaning. Exercises: recognise the letter's sound, read short words (multipleChoice with the word's meaning), listening (type the short word you hear).` : ''}
+
 LANGUAGE RULES: "instruction", "explanation", "intro", "meaning" and grammar explanations in ${ui}. Practice content in ${tl}. Difficulty strictly at ${LEVELS[p.level].cefr}. Make the situations relevant to the learner's goal.
 
 Return JSON:
@@ -210,6 +223,7 @@ Return JSON:
 "vocabulary" has 4-6 items.
 
 Exercise object types (field "type"):
+- "learn": {"type","word": the new ${tl} word/phrase,"meaning": ${ui} meaning,"example": short ${tl} example sentence using it,"exampleMeaning": ${ui} translation of the example,"note": optional 1-sentence pronunciation or usage tip in ${ui}}
 - "grammarTip": {"type","instruction": short title,"prompt": clear explanation in ${ui} with 2-3 ${tl} examples, use \\n for new lines}
 - "multipleChoice": {"type","instruction","prompt","options":[4 strings],"answer": exactly one of the options,"explanation"}
 - "translate": {"type","instruction","prompt": sentence to translate,"answer": best translation,"acceptableAnswers":[other correct translations],"explanation"}
@@ -223,7 +237,12 @@ Exercise object types (field "type"):
   const exercises = (j.exercises || []).map(e => ({ ...e, id: uid(), type: normType(e.type), instruction: e.instruction || '', prompt: e.prompt || '' }))
     .filter(e => e.type && validEx(e));
   if (!exercises.length) throw new AIError(-2);
-  return { intro: j.intro || '', vocabulary: Array.isArray(j.vocabulary) ? j.vocabulary.filter(v => v && v.word) : [], exercises };
+  const vocabulary = Array.isArray(j.vocabulary) ? j.vocabulary.filter(v => v && v.word) : [];
+  // Model "learn" kartı üretmediyse kelimeleri alıştırmalardan önce öğret
+  if (!exercises.some(e => e.type === 'learn') && vocabulary.length) {
+    exercises.unshift(...vocabulary.map(v => ({ id: uid(), type: 'learn', instruction: '', prompt: '', word: v.word, meaning: v.meaning || '', example: v.example || '', exampleMeaning: '' })));
+  }
+  return { intro: j.intro || '', vocabulary, exercises };
 }
 
 // ---------- Değerlendirme ----------
@@ -237,8 +256,10 @@ export async function evaluate(mode, task, reference, answer, p) {
     speaking: `This is a speech-to-text transcript (or typed text) of the learner's ${tl} answer (it may contain recognition errors). If the task was to read a sentence aloud, mark correct=true if the transcript is close to it. If the task was a question, mark correct=true if the answer is understandable, relevant and reasonably correct for level ${cefr}.`,
     writing: `Evaluate the learner's ${tl} writing for the task at level ${cefr}. score 0-100 (task completion, grammar, vocabulary). correct=true if score >= 60. In 'corrected' give the fully corrected version of THEIR text. In 'feedback' give 2-4 short, encouraging, concrete tips.`,
   }[mode];
+  const latin = TARGETS[p.target].script && p.translit !== 'off'
+    ? `\nThe learner may write ${tl} in Latin transliteration instead of the ${TARGETS[p.target].script} alphabet. Accept it fully: never mark an answer wrong only because of the script.` : '';
   const user = `Learner level: ${cefr}. Interface language: ${ui}.
-${rubric}
+${rubric}${latin}
 
 Task: ${task}
 Reference / expected answer: ${reference || '-'}
