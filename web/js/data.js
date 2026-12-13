@@ -45,10 +45,10 @@ export const GOALS = {
 
 // ---------- Beceriler ----------
 export const SKILLS = {
-  speaking: { icon: '🎤', color: '#f2734d', title: () => T('Konuşma', 'Speaking'), sub: () => T('Telaffuz, dinleme ve sohbet', 'Pronunciation, listening, conversation') },
-  writing: { icon: '✍️', color: '#4099f2', title: () => T('Yazma', 'Writing'), sub: () => T('Cümle kurma, mesaj ve metin yazma', 'Building sentences, messages, texts') },
-  reading: { icon: '📖', color: '#33b88c', title: () => T('Okuma', 'Reading'), sub: () => T('Metinleri anlama, kelime hazinesi', 'Understanding texts, vocabulary') },
-  grammar: { icon: '📐', color: '#9e66f2', title: () => T('Gramer', 'Grammar'), sub: () => T('Kurallar ve doğru yapı', 'Rules and correct structure') },
+  speaking: { icon: '🎤', color: '#c4472b', title: () => T('Konuşma', 'Speaking'), sub: () => T('Telaffuz, dinleme ve sohbet', 'Pronunciation, listening, conversation') },
+  writing: { icon: '✍️', color: '#2f6fdb', title: () => T('Yazma', 'Writing'), sub: () => T('Cümle kurma, mesaj ve metin yazma', 'Building sentences, messages, texts') },
+  reading: { icon: '📖', color: '#17784f', title: () => T('Okuma', 'Reading'), sub: () => T('Metinleri anlama, kelime hazinesi', 'Understanding texts, vocabulary') },
+  grammar: { icon: '📐', color: '#7a4fd6', title: () => T('Gramer', 'Grammar'), sub: () => T('Kurallar ve doğru yapı', 'Rules and correct structure') },
 };
 export const SKILL_ORDER = ['speaking', 'writing', 'reading', 'grammar'];
 

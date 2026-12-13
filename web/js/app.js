@@ -301,7 +301,7 @@ const minutesLabel = m => T(`${m} dk`, `${m} min`);
 // =====================================================================
 // GİRİŞ / HESAP
 // =====================================================================
-function newAuthForm(mode = 'choose') { return { mode, email: '', password: '', name: '', busy: null, error: null, info: null }; }
+function newAuthForm(mode = 'welcome') { return { mode, email: '', password: '', name: '', busy: null, error: null, info: null }; }
 
 function renderAuth(asSheet = false) {
   if (!ui.authForm) ui.authForm = newAuthForm();
@@ -311,38 +311,52 @@ function renderAuth(asSheet = false) {
   const upgrading = asSheet && user?.isGuest;
   const busy = k => (f.busy === k ? `<span class="spinner"></span>` : '');
   const top = asSheet
-    ? `<div class="nav-row"><button class="round-btn glass" data-act="closeAuthSheet" aria-label="close">${I('x', 20)}</button></div>`
+    ? `<div class="nav-row"><button class="round-btn bar-btn" data-act="closeAuthSheet" aria-label="${T('Kapat', 'Close')}">${I('x', 20)}</button></div>`
     : `<div class="nav-row end"><div class="seg mini">${Object.entries(D.APP_LANGS).map(([k, l]) => `<button class="${lang === k ? 'on' : ''}" data-act="authLang" data-v="${k}">${k.toUpperCase()}</button>`).join('')}</div></div>`;
 
-  if (f.mode === 'choose') {
-    return `<div class="auth ${asSheet ? 'as-sheet' : ''}">${top}
+  if (f.mode === 'welcome' && !asSheet) {
+    return `<div class="auth">${top}
       <div class="auth-hero">${glyph(96)}
-        <h1 class="display">${asSheet ? T('İlerlemeni kaydet', 'Save your progress') : 'LinguaPath'}</h1>
-        <p class="secondary">${asSheet
-          ? T('Bir hesapla giriş yap; ilerlemen, planın ve sohbetlerin tüm cihazlarında seninle olsun.', 'Sign in so your progress, plan and chats follow you on every device.')
-          : T('Amacına göre şekillenen, kişisel dil koçun.', 'A personal language coach shaped around your goal.')}</p></div>
+        <h1 class="display">LinguaPath</h1>
+        <p class="secondary">${T('Neden öğrenmek istediğini söyle, sana özel bir program hazırlayalım.', "Tell us why you're learning, and we'll build a program just for you.")}</p></div>
+      <div class="auth-actions">
+        <button class="btn btn-primary" data-act="authGuest" ${f.busy ? 'disabled' : ''}>${busy('guest')}${T('Başla', 'Get Started')}</button>
+        <button class="btn btn-plain" data-act="authMode" data-v="choose" ${f.busy ? 'disabled' : ''}>${T('Hesabım var, giriş yap', 'I Have an Account')}</button>
+        ${f.error ? `<p class="form-error">${esc(f.error)}</p>` : ''}
+      </div>
+      <p class="fineprint">${cloudOn
+        ? T('Hesap açmadan başlarsın. İlerlemeni kaydetmek istediğinde Apple, Google veya e-postayla hesap oluşturursun.', 'You start without an account. When you want to keep your progress, create one with Apple, Google or email.')
+        : T('Hesap sistemi henüz kurulmadı — şimdilik veriler bu tarayıcıda saklanır.', "Accounts aren't set up yet — for now, data is kept in this browser.")}</p>
+    </div>`;
+  }
+  if (f.mode === 'choose' || f.mode === 'welcome') {
+    const back = asSheet ? top : `<div class="nav-row"><button class="round-btn bar-btn" data-act="authMode" data-v="welcome" aria-label="${T('Geri', 'Back')}">${I('back', 20)}</button></div>`;
+    return `<div class="auth ${asSheet ? 'as-sheet' : ''}">${back}
+      <div class="auth-hero">${glyph(72)}
+        <h1 class="large-title">${upgrading ? T('İlerlemeni kaydet', 'Keep Your Progress') : T('Giriş yap', 'Sign In')}</h1>
+        <p class="secondary">${upgrading
+          ? T('Hesap oluştur; planın, serin ve sohbetlerin kaybolmaz, tüm cihazlarında seninle olur.', 'Create an account so your plan, streak and chats are never lost and follow you on every device.')
+          : T('Planın, ilerlemen ve sohbetlerin hesabında saklanır ve tüm cihazlarında eşitlenir.', 'Your plan, progress and chats are kept in your account and synced across your devices.')}</p></div>
       <div class="auth-actions">
         <button class="btn btn-apple" data-act="authApple" ${f.busy ? 'disabled' : ''}>${busy('apple') || appleLogo(19)}<span>${T('Apple ile devam et', 'Continue with Apple')}</span></button>
-        <button class="btn btn-glass" data-act="authGoogle" ${f.busy ? 'disabled' : ''}>${busy('google') || googleLogo(19)}<span>${T('Google ile devam et', 'Continue with Google')}</span></button>
-        <button class="btn btn-glass" data-act="authMode" data-v="signin" ${f.busy ? 'disabled' : ''}>${I('mail', 20)}<span>${T('E-posta ile devam et', 'Continue with email')}</span></button>
+        <button class="btn btn-secondary" data-act="authGoogle" ${f.busy ? 'disabled' : ''}>${busy('google') || googleLogo(19)}<span>${T('Google ile devam et', 'Continue with Google')}</span></button>
+        <button class="btn btn-secondary" data-act="authMode" data-v="signin" ${f.busy ? 'disabled' : ''}>${I('mail', 20)}<span>${T('E-posta ile devam et', 'Continue with Email')}</span></button>
         ${f.error ? `<p class="form-error">${esc(f.error)}</p>` : ''}
-        ${asSheet ? '' : `<div class="or"><span>${T('veya', 'or')}</span></div>
-        <button class="btn btn-plain" data-act="authGuest" ${f.busy ? 'disabled' : ''}>${busy('guest')}${T('Hesap açmadan devam et', 'Continue without an account')}</button>`}
       </div>
       <p class="fineprint">${upgrading
         ? T('Misafir olarak yaptığın her şey yeni hesabına taşınır.', 'Everything you did as a guest moves to your new account.')
-        : cloudOn ? T('Hesapsız devam edersen verilerin bu cihazda tutulur; istediğin zaman hesap oluşturup taşıyabilirsin.', 'Without an account your data stays on this device; you can create an account and move it anytime.')
+        : cloudOn ? T('Daha önce misafir olarak başladıysan, bu cihazdaki ilerlemen hesabına taşınır.', 'If you started as a guest, your progress on this device moves to your account.')
           : T('Hesap sistemi henüz kurulmadı — şimdilik veriler bu tarayıcıda saklanır.', "Accounts aren't set up yet — for now, data is kept in this browser.")}</p>
     </div>`;
   }
 
-  const titles = { signin: T('Giriş yap', 'Sign in'), signup: T('Hesap oluştur', 'Create account'), reset: T('Şifreni sıfırla', 'Reset password') };
-  const primary = { signin: T('Giriş yap', 'Sign in'), signup: T('Hesap oluştur', 'Create account'), reset: T('Sıfırlama bağlantısı gönder', 'Send reset link') };
+  const titles = { signin: T('Giriş yap', 'Sign in'), signup: T('Hesap oluştur', 'Create Account'), reset: T('Şifreni sıfırla', 'Reset Password') };
+  const primary = { signin: T('Giriş yap', 'Sign in'), signup: T('Hesap oluştur', 'Create Account'), reset: T('Sıfırlama bağlantısı gönder', 'Send Reset Link') };
   return `<div class="auth ${asSheet ? 'as-sheet' : ''}">
-    <div class="nav-row"><button class="round-btn glass" data-act="authMode" data-v="choose" aria-label="back">${I('back', 20)}</button></div>
+    <div class="nav-row"><button class="round-btn bar-btn" data-act="authMode" data-v="choose" aria-label="${T('Geri', 'Back')}">${I('back', 20)}</button></div>
     <h1 class="large-title">${titles[f.mode]}</h1>
     ${f.mode === 'reset' ? `<p class="secondary">${T('E-posta adresine bir şifre sıfırlama bağlantısı göndereceğiz.', "We'll email you a link to reset your password.")}</p>` : ''}
-    <form class="glass form-group" data-form="auth" novalidate>
+    <form class="surface form-group" data-form="auth" novalidate>
       ${f.mode === 'signup' ? `<label class="field-row"><span>${T('Ad', 'Name')}</span><input data-input="auth:name" value="${esc(f.name)}" autocomplete="name" placeholder="${T('İsteğe bağlı', 'Optional')}"></label>` : ''}
       <label class="field-row"><span>${T('E-posta', 'Email')}</span><input type="email" data-input="auth:email" value="${esc(f.email)}" autocomplete="email" inputmode="email" autocapitalize="off" placeholder="ornek@mail.com" required></label>
       ${f.mode !== 'reset' ? `<label class="field-row"><span>${T('Şifre', 'Password')}</span><input type="password" data-input="auth:password" value="${esc(f.password)}" autocomplete="${f.mode === 'signup' ? 'new-password' : 'current-password'}" placeholder="${f.mode === 'signup' ? T('En az 6 karakter', 'At least 6 characters') : '••••••'}" required></label>` : ''}
@@ -474,7 +488,7 @@ function renderOnboarding() {
   const step = STEPS[ui.step];
   const d = ui.draft;
   const header = !['welcome', 'generating', 'preview'].includes(step)
-    ? `<div class="ob-head"><button class="round-btn glass" data-act="obBack" aria-label="back">${I('back', 20)}</button><div class="progress"><i style="width:${(ui.step / 6) * 100}%"></i></div><span class="step-count">${ui.step}/6</span></div>` : '';
+    ? `<div class="ob-head"><button class="round-btn bar-btn" data-act="obBack" aria-label="${T('Geri', 'Back')}">${I('back', 20)}</button><div class="progress"><i style="width:${(ui.step / 6) * 100}%"></i></div><span class="step-count">${ui.step}/6</span></div>` : '';
   const title = (t, sub) => `<h1 class="large-title">${t}</h1>${sub ? `<p class="secondary lead">${sub}</p>` : ''}`;
   let body = '';
 
@@ -486,7 +500,7 @@ function renderOnboarding() {
         <div class="section-label">${T('Uygulama dili', 'App language')}</div>
         <div class="seg">${Object.entries(D.APP_LANGS).map(([k, l]) => `<button class="${d.appLanguage === k ? 'on' : ''}" data-act="obLang" data-v="${k}">${l.flag} ${l.native}</button>`).join('')}</div>
         <div class="section-label">${T('Sana nasıl hitap edelim?', 'What should we call you?')}</div>
-        <input class="input glass" data-input="draftName" value="${esc(d.name)}" placeholder="${T('Adın (isteğe bağlı)', 'Your name (optional)')}" autocomplete="given-name">`;
+        <input class="input" data-input="draftName" value="${esc(d.name)}" placeholder="${T('Adın (isteğe bağlı)', 'Your name (optional)')}" autocomplete="given-name">`;
       break;
     case 'target':
       body = title(T('Hangi dili öğrenmek istiyorsun?', 'Which language do you want to learn?')) + `<div class="list">` +
@@ -500,7 +514,7 @@ function renderOnboarding() {
           <button class="tile ${d.goal === k ? 'on' : ''}" data-act="obSet" data-k="goal" data-v="${k}">
             <span class="tile-ic">${I(GOAL_ICON[k], 22)}</span><b>${g.title()}</b><small>${g.sub()}</small></button>`).join('')}</div>` +
         (d.goal ? `<div class="section-label">${T('Biraz daha anlat (isteğe bağlı)', 'Tell us more (optional)')}</div>
-          <textarea class="input glass" rows="3" data-input="draftDetails" placeholder="${T("Ör. Haziran'da Roma'ya gidiyorum, restoranlarda rahat konuşmak istiyorum", 'e.g. Going to Rome in June, want to chat easily in restaurants')}">${esc(d.goalDetails)}</textarea>` : '');
+          <textarea class="input" rows="3" data-input="draftDetails" placeholder="${T("Ör. Haziran'da Roma'ya gidiyorum, restoranlarda rahat konuşmak istiyorum", 'e.g. Going to Rome in June, want to chat easily in restaurants')}">${esc(d.goalDetails)}</textarea>` : '');
       break;
     }
     case 'skills':
@@ -531,16 +545,16 @@ function renderOnboarding() {
       const pl = d.plan;
       body = `<div class="eyebrow accent">${I('sparkles', 16)} ${T('PLANIN HAZIR', 'YOUR PLAN IS READY')}</div><h1 class="large-title">${esc(pl.title)}</h1><p class="secondary lead">${esc(pl.summary)}</p>
         ${d.planError ? `<div class="notice warn">${T('Yapay zekâya ulaşılamadı, temel bir plan oluşturuldu:', "Couldn't reach the AI, so a basic plan was created:")} ${esc(d.planError)}</div>` : ''}
-        ${pl.weeklyFocus?.length ? `<div class="glass card"><h3 class="headline">${T('Yakında yapabileceklerin', "What you'll soon be able to do")}</h3>${pl.weeklyFocus.map(f => `<div class="check-row">${I('check', 18)}<span>${esc(f)}</span></div>`).join('')}</div>` : ''}
-        ${pl.units.map((u, i) => `<div class="glass card"><div class="eyebrow">${T(`ÜNİTE ${i + 1}`, `UNIT ${i + 1}`)}</div><h3 class="headline">${esc(u.title)}</h3>
+        ${pl.weeklyFocus?.length ? `<div class="surface card"><h3 class="headline">${T('Yakında yapabileceklerin', "What you'll soon be able to do")}</h3>${pl.weeklyFocus.map(f => `<div class="check-row">${I('check', 18)}<span>${esc(f)}</span></div>`).join('')}</div>` : ''}
+        ${pl.units.map((u, i) => `<div class="surface card"><div class="eyebrow">${T(`ÜNİTE ${i + 1}`, `UNIT ${i + 1}`)}</div><h3 class="headline">${esc(u.title)}</h3>
           ${u.description ? `<p class="secondary sm">${esc(u.description)}</p>` : ''}
           <div class="mini-list">${u.lessons.map(l => `<div class="mini-row">${skillBadge(l.skill, 26)}<span class="grow">${esc(l.title)}</span><span class="tertiary sm">${minutesLabel(l.estimatedMinutes)}</span></div>`).join('')}</div></div>`).join('')}`;
       break;
     }
   }
 
-  const footerText = { welcome: T('Başlayalım', "Let's begin"), ai: ui.aiForm.key ? T('Planımı oluştur', 'Create my plan') : T('Şimdilik atla', 'Skip for now'),
-    preview: T('Öğrenmeye başla', 'Start learning') }[step] || T('Devam', 'Continue');
+  const footerText = { welcome: T('Başlayalım', "Let's Begin"), ai: ui.aiForm.key ? T('Planımı oluştur', 'Create My Plan') : T('Şimdilik atla', 'Skip for Now'),
+    preview: T('Öğrenmeye başla', 'Start Learning') }[step] || T('Devam', 'Continue');
   const footer = step === 'generating' ? '' : `<div class="dock"><button class="btn btn-primary" data-act="obNext" ${canContinue() ? '' : 'disabled'}>${footerText}</button></div>`;
   return `<div class="screen onboarding">${header}<div class="ob-body">${body}</div>${footer}</div>`;
 }
@@ -573,15 +587,15 @@ function renderAIForm() {
   return `<div class="ai-form">
     <div class="seg provider">${Object.entries(AI.PROVIDERS).map(([k, v]) => `
       <button class="${f.provider === k ? 'on' : ''}" data-act="aiProvider" data-v="${k}"><i class="dot" style="background:${PROVIDER_TINT[k]}"></i>${v.name}</button>`).join('')}</div>
-    <div class="glass form-group">
+    <div class="surface form-group">
       <label class="field-row"><span>${T('Model', 'Model')}</span><input class="mono" list="models" data-input="aiModel" value="${esc(f.model)}" placeholder="${pr.model}" autocapitalize="off" spellcheck="false"></label>
       <datalist id="models">${pr.models.map(m => `<option value="${m}">`).join('')}</datalist>
       <label class="field-row"><span>${T('Anahtar', 'Key')}</span><input class="mono" type="${f.reveal ? 'text' : 'password'}" autocomplete="off" data-input="aiKey" value="${esc(f.key)}" placeholder="${pr.placeholder}" autocapitalize="off" spellcheck="false">
-        <button class="icon-plain" data-act="aiReveal" aria-label="reveal">${I(f.reveal ? 'eyeOff' : 'eye', 20)}</button></label>
+        <button class="icon-plain" data-act="aiReveal" aria-label="${T('Anahtarı göster', 'Show key')}">${I(f.reveal ? 'eyeOff' : 'eye', 20)}</button></label>
     </div>
     <div class="row-between">
       <a class="link sm" href="${pr.keyUrl}" target="_blank" rel="noopener">${T(`${pr.company} anahtarı al`, `Get a ${pr.company} key`)} ${I('chevron', 14)}</a>
-      <button class="btn btn-glass small" data-act="aiTest" ${f.key && !f.testing ? '' : 'disabled'}>${f.testing ? '<span class="spinner"></span>' : I('bolt', 16)} ${T('Test et', 'Test')}</button>
+      <button class="btn btn-secondary small" data-act="aiTest" ${f.key && !f.testing ? '' : 'disabled'}>${f.testing ? '<span class="spinner"></span>' : I('bolt', 16)} ${T('Test et', 'Test')}</button>
     </div>
     ${f.testMsg ? `<p class="${f.testOk ? 'form-info' : 'form-error'}">${esc(plain(f.testMsg))}</p>` : ''}
     <p class="footnote">${syncKeysOn() && cloudOn
@@ -617,7 +631,7 @@ function renderHome() {
     <div class="chips">${chip('flame', currentStreak(), goalMet() ? 'flame' : '')}${chip('gem', P().gems, 'gem')}${chip('bolt', P().totalXP, 'bolt')}
       <span class="chip-stat"><span class="flag-sm">${target().flag}</span><b>${D.LEVELS[S.profile.level].cefr}</b></span></div>`;
 
-  const todayCard = `<section class="glass card today">
+  const todayCard = `<section class="surface card today">
     <div class="ring-wrap">${ring(dailyProgress(), 104, 13)}<div class="ring-center">${goalMet() ? `<span class="done-check">${I('check', 34)}</span>` : `<b>${minutesToday()}</b><small>/ ${goalMinutes()} ${T('dk', 'min')}</small>`}</div></div>
     <div class="grow"><div class="eyebrow">${T('BUGÜNKÜ HEDEF', "TODAY'S GOAL")}</div>
       <h3 class="headline">${goalMet() ? T('Tamamlandı', 'Complete') : T(`${Math.max(0, goalMinutes() - minutesToday())} dakika kaldı`, `${Math.max(0, goalMinutes() - minutesToday())} minutes to go`)}</h3>
@@ -640,7 +654,7 @@ function renderHome() {
         ${state}<span class="grow"><b>${esc(l.title)}</b><small>${I(SKILL_ICON[l.skill], 13)} ${D.SKILLS[l.skill].title()} · ${minutesLabel(l.estimatedMinutes)}</small></span>
         ${l.completed && l.bestScore != null ? `<span class="score">${l.bestScore}</span>` : current ? I('chevron', 18, 'tertiary') : ''}</button>`;
     }).join('');
-    return `<section class="glass unit"><div class="unit-head"><div class="unit-ring">${ring(done / Math.max(1, u.lessons.length), 44, 5)}<span>${ui_ + 1}</span></div>
+    return `<section class="surface unit"><div class="unit-head"><div class="unit-ring">${ring(done / Math.max(1, u.lessons.length), 44, 5)}<span>${ui_ + 1}</span></div>
       <div class="grow"><div class="eyebrow">${T(`ÜNİTE ${ui_ + 1}`, `UNIT ${ui_ + 1}`)} · ${done}/${u.lessons.length}</div><h3 class="headline">${esc(u.title)}</h3>
       ${u.description ? `<p class="secondary sm">${esc(u.description)}</p>` : ''}</div></div><div class="lrows">${rows}</div></section>`;
   }).join('');
@@ -648,16 +662,16 @@ function renderHome() {
   const remaining = allLessons().filter(l => !l.completed).length;
   let extend = '';
   if (S.plan && !next) {
-    extend = `<section class="glass card center-col"><span class="big-ic">${I('trophy', 34)}</span><h3 class="headline">${T('Planı bitirdin', 'You finished the plan')}</h3>
+    extend = `<section class="surface card center-col"><span class="big-ic">${I('trophy', 34)}</span><h3 class="headline">${T('Planı bitirdin', 'You finished the plan')}</h3>
       <p class="secondary sm center">${T('Öğrendiklerine ve hatalarına göre yeni üniteler oluşturalım.', "Let's create new units based on what you learned and your mistakes.")}</p>
-      <button class="btn btn-primary" data-act="extendPlan" ${ui.busy.extend ? 'disabled' : ''}>${ui.busy.extend ? '<span class="spinner"></span>' : I('sparkles', 18)} ${T('Yeni üniteler oluştur', 'Create new units')}</button></section>`;
+      <button class="btn btn-primary" data-act="extendPlan" ${ui.busy.extend ? 'disabled' : ''}>${ui.busy.extend ? '<span class="spinner"></span>' : I('sparkles', 18)} ${T('Yeni üniteler oluştur', 'Create New Units')}</button></section>`;
   } else if (S.plan && remaining <= 3) {
-    extend = `<button class="btn btn-glass" data-act="extendPlan" ${ui.busy.extend ? 'disabled' : ''}>${ui.busy.extend ? '<span class="spinner"></span>' : I('plus', 18)} ${ui.busy.extend ? T('Oluşturuluyor…', 'Creating…') : T('Planı uzat (+2 ünite)', 'Extend plan (+2 units)')}</button>`;
+    extend = `<button class="btn btn-secondary" data-act="extendPlan" ${ui.busy.extend ? 'disabled' : ''}>${ui.busy.extend ? '<span class="spinner"></span>' : I('plus', 18)} ${ui.busy.extend ? T('Oluşturuluyor…', 'Creating…') : T('Planı uzat (+2 ünite)', 'Extend plan (+2 units)')}</button>`;
   }
 
   const guestNote = Cloud.state.user?.isGuest && P().lessonsCompleted >= 1 && !sessionStorage.getItem('lp-hide-guest')
-    ? `<section class="glass card banner"><span class="banner-ic">${I('cloud', 20)}</span><div class="grow"><b>${T('İlerlemeni kaybetme', "Don't lose your progress")}</b><small>${T('Hesap oluştur, her cihazda kaldığın yerden devam et.', 'Create an account and continue on any device.')}</small></div>
-      <button class="btn btn-primary small" data-act="openAuthSheet">${T('Kaydet', 'Save')}</button><button class="icon-plain" data-act="hideGuest" aria-label="close">${I('x', 16)}</button></section>` : '';
+    ? `<section class="surface card banner"><span class="banner-ic">${I('cloud', 20)}</span><div class="grow"><b>${T('İlerlemeni kaybetme', "Don't lose your progress")}</b><small>${T('Hesap oluştur, her cihazda kaldığın yerden devam et.', 'Create an account and continue on any device.')}</small></div>
+      <button class="btn btn-primary small" data-act="openAuthSheet">${T('Kaydet', 'Save')}</button><button class="icon-plain" data-act="hideGuest" aria-label="${T('Kapat', 'Close')}">${I('x', 16)}</button></section>` : '';
 
   return `${head}${todayCard}${guestNote}${hero}<h2 class="section-title">${T('Yol haritan', 'Your path')}</h2>${units}${extend}`;
 }
@@ -675,9 +689,9 @@ function renderPractice() {
     <h2 class="section-title">${T('Senaryolar', 'Scenarios')}</h2>
     <div class="tiles">${D.scenarios(p.goal).map(s => `<button class="tile" data-act="openChat" data-id="${s.id}"><span class="tile-emoji">${s.emoji}</span><b>${esc(s.title)}</b></button>`).join('')}</div>
     <h2 class="section-title">${T('Hızlı antrenman', 'Quick workout')}</h2>
-    <div class="glass list-group">${D.SKILL_ORDER.map(k => `<button class="cell" data-act="quick" data-v="${k}">${skillBadge(k, 32)}<span class="grow">${D.SKILLS[k].title()}</span>${I('chevron', 18, 'tertiary')}</button>`).join('')}</div>
+    <div class="surface list-group">${D.SKILL_ORDER.map(k => `<button class="cell" data-act="quick" data-v="${k}">${skillBadge(k, 32)}<span class="grow">${D.SKILLS[k].title()}</span>${I('chevron', 18, 'tertiary')}</button>`).join('')}</div>
     ${P().recentMistakes.length ? `<h2 class="section-title">${T('Tekrar', 'Review')}</h2>
-      <div class="glass list-group"><button class="cell" data-act="review"><span class="skill-badge" style="--c:#FF9F0A;width:32px;height:32px">${I('refresh', 16)}</span>
+      <div class="surface list-group"><button class="cell" data-act="review"><span class="skill-badge" style="--c:#FF9F0A;width:32px;height:32px">${I('refresh', 16)}</span>
         <span class="grow">${T(`${P().recentMistakes.length} hatanı tekrar et`, `Review ${P().recentMistakes.length} mistakes`)}<small>${T('Zayıf noktalarına özel yeni alıştırmalar', 'Fresh exercises for your weak spots')}</small></span>${I('chevron', 18, 'tertiary')}</button></div>` : ''}`;
 }
 
@@ -702,27 +716,27 @@ function renderStats() {
   const fmt = new Intl.DateTimeFormat(locale(), { weekday: 'narrow' });
   for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); const log = P().days[dayKey(d)] || { xp: 0, seconds: 0 }; days.push({ label: fmt.format(d), xp: log.xp, min: Math.floor(log.seconds / 60), today: i === 0 }); }
   const max = Math.max(10, ...days.map(d => d.xp));
-  const stat = (ic, v, l, c) => `<div class="glass stat" style="--c:${c}"><span class="stat-ic">${I(ic, 18)}</span><b>${v}</b><small>${l}</small></div>`;
+  const stat = (ic, v, l, c) => `<div class="surface stat" style="--c:${c}"><span class="stat-ic">${I(ic, 18)}</span><b>${v}</b><small>${l}</small></div>`;
   const rel = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' });
   const ago = t => { const m = Math.round((t - Date.now()) / 60000); if (m > -60) return rel.format(m, 'minute'); const h = Math.round(m / 60); if (h > -24) return rel.format(h, 'hour'); return rel.format(Math.round(h / 24), 'day'); };
   const history = (P().history || []).slice(0, 8);
   return `<header class="page-head"><h1 class="large-title">${T('İlerleme', 'Progress')}</h1></header>
-    <section class="glass card level">
+    <section class="surface card level">
       <div class="ring-wrap">${ring(D.levelProgress(xp), 92, 11, 'var(--ring-c)', 'var(--ring-d)')}<div class="ring-center"><small>${T('SEVİYE', 'LEVEL')}</small><b>${lvl}</b></div></div>
       <div class="grow"><h3 class="headline">${target().flag} ${target().name()} · ${D.LEVELS[p.level].cefr}</h3><p class="secondary sm">${D.GOALS[p.goal].title()}</p>
       <p class="tertiary xs">${T(`Sonraki seviyeye ${D.xpForLevel(lvl + 1) - xp} XP`, `${D.xpForLevel(lvl + 1) - xp} XP to next level`)}</p></div></section>
     <div class="stats">
       ${stat('flame', currentStreak(), T('Günlük seri', 'Day streak'), '#FF7A45')}${stat('trophy', P().bestStreak, T('En iyi seri', 'Best streak'), '#FFB020')}${stat('bolt', xp, T('Toplam XP', 'Total XP'), '#8B7CFF')}
       ${stat('learn', P().lessonsCompleted, T('Ders', 'Lessons'), '#3E8BFF')}${stat('sparkles', P().perfectLessons, T('Hatasız', 'Flawless'), '#2EBD85')}${stat('chat', P().tutorMessages, T('Mesaj', 'Messages'), '#FF5E8A')}</div>
-    <section class="glass card"><div class="row-between"><h3 class="headline">${T('Son 7 gün', 'Last 7 days')}</h3><span class="tertiary sm">${days.reduce((a, d) => a + d.xp, 0)} XP · ${minutesLabel(days.reduce((a, d) => a + d.min, 0))}</span></div>
+    <section class="surface card"><div class="row-between"><h3 class="headline">${T('Son 7 gün', 'Last 7 days')}</h3><span class="tertiary sm">${days.reduce((a, d) => a + d.xp, 0)} XP · ${minutesLabel(days.reduce((a, d) => a + d.min, 0))}</span></div>
       <div class="chart">${days.map(d => `<div class="col"><small class="tertiary">${d.xp || ''}</small><div class="bar ${d.today ? 'today' : ''}" style="height:${(d.xp / max) * 110 + 4}px"></div><small class="${d.today ? 'accent' : 'tertiary'}">${d.label}</small></div>`).join('')}</div></section>
-    ${history.length ? `<h2 class="section-title">${T('Son etkinlikler', 'Recent activity')}</h2><div class="glass list-group">${history.map(h => `
+    ${history.length ? `<h2 class="section-title">${T('Son etkinlikler', 'Recent activity')}</h2><div class="surface list-group">${history.map(h => `
       <div class="cell static">${h.type === 'chat' ? `<span class="skill-badge" style="--c:#FF5E8A;width:32px;height:32px">${I('chat', 16)}</span>` : skillBadge(h.skill || 'grammar', 32)}
         <span class="grow">${esc(h.title)}<small>${ago(h.at)}${h.score != null ? ` · ${T('%' + h.score, h.score + '%')}` : ''}</small></span><span class="tertiary sm">+${h.xp} XP</span></div>`).join('')}</div>` : ''}
     <h2 class="section-title">${T('Mağaza', 'Shop')}</h2>
-    <div class="glass list-group"><div class="cell static"><span class="skill-badge" style="--c:#5AC8FA;width:32px;height:32px">${I('snow', 16)}</span>
+    <div class="surface list-group"><div class="cell static"><span class="skill-badge" style="--c:#5AC8FA;width:32px;height:32px">${I('snow', 16)}</span>
       <span class="grow">${T(`Seri dondurucu · ${P().streakFreezes}/3`, `Streak freeze · ${P().streakFreezes}/3`)}<small>${T('Bir gün kaçırırsan serin korunur.', 'Protects your streak if you miss a day.')}</small></span>
-      <button class="btn btn-glass small" data-act="buyFreeze">${I('gem', 15)} 100</button></div></div>
+      <button class="btn btn-secondary small" data-act="buyFreeze">${I('gem', 15)} 100</button></div></div>
     <h2 class="section-title">${T('Rozetler', 'Badges')}</h2>
     <div class="badges">${D.ACHIEVEMENTS.map(a => { const on = P().achievements.includes(a.id); return `
       <div class="badge ${on ? 'on' : ''}"><span class="medal">${on ? a.icon : I('lock', 18)}</span><b>${a.t()}</b><small>${a.d()}</small></div>`; }).join('')}</div>`;
@@ -742,17 +756,17 @@ function renderSettings() {
     const e = ui.editProfile;
     const opt = (v, cur, label) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
     return `${back}<h1 class="large-title">${T('Dil ve amaç', 'Language & goal')}</h1>
-      <div class="glass form-group">
+      <div class="surface form-group">
         <label class="field-row"><span>${T('Dil', 'Language')}</span><select data-input="ep:target">${D.APP_LANGS[e.appLanguage].targets.map(k => opt(k, e.target, `${D.TARGETS[k].flag} ${D.TARGETS[k].name()}`)).join('')}</select></label>
         <label class="field-row"><span>${T('Seviye', 'Level')}</span><select data-input="ep:level">${Object.entries(D.LEVELS).map(([k, l]) => opt(k, e.level, `${l.cefr} · ${l.title()}`)).join('')}</select></label>
         <label class="field-row"><span>${T('Amaç', 'Goal')}</span><select data-input="ep:goal">${Object.entries(D.GOALS).map(([k, g]) => opt(k, e.goal, g.title())).join('')}</select></label>
       </div>
-      <textarea class="input glass" rows="3" data-input="ep:goalDetails" placeholder="${T('Amacını kendi cümlelerinle anlat', 'Describe your goal in your own words')}">${esc(e.goalDetails)}</textarea>
+      <textarea class="input" rows="3" data-input="ep:goalDetails" placeholder="${T('Amacını kendi cümlelerinle anlat', 'Describe your goal in your own words')}">${esc(e.goalDetails)}</textarea>
       <div class="section-label">${T('Beceriler', 'Skills')}</div>
-      <div class="glass list-group">${D.SKILL_ORDER.map(k => `<button class="cell" data-act="epSkill" data-v="${k}">${skillBadge(k, 30)}<span class="grow">${D.SKILLS[k].title()}</span><span class="checkbox ${e.skills.includes(k) ? 'on' : ''}">${e.skills.includes(k) ? I('check', 15) : ''}</span></button>`).join('')}</div>
+      <div class="surface list-group">${D.SKILL_ORDER.map(k => `<button class="cell" data-act="epSkill" data-v="${k}">${skillBadge(k, 30)}<span class="grow">${D.SKILLS[k].title()}</span><span class="checkbox ${e.skills.includes(k) ? 'on' : ''}">${e.skills.includes(k) ? I('check', 15) : ''}</span></button>`).join('')}</div>
       <div class="section-label">${T('Günlük hedef (dakika)', 'Daily goal (minutes)')}</div>
       <div class="seg">${[5, 10, 15, 20, 30].map(m => `<button class="${e.dailyMinutes === m ? 'on' : ''}" data-act="epDaily" data-v="${m}">${m}</button>`).join('')}</div>
-      <button class="btn btn-primary" data-act="epSave">${T('Kaydet ve planımı güncelle', 'Save and update my plan')}</button>
+      <button class="btn btn-primary" data-act="epSave">${T('Kaydet ve planımı güncelle', 'Save and Update My Plan')}</button>
       <p class="footnote center">${T('Dil, amaç, seviye veya beceriler değişirse yapay zekâ sana yeni bir plan hazırlar.', 'If language, goal, level or skills change, the AI builds you a new plan.')}</p>`;
   }
   const hasKey = !!AI.keys.get(p.aiProvider);
@@ -764,27 +778,27 @@ function renderSettings() {
 
   let account;
   if (!cloudOn) {
-    account = `<div class="glass account"><div class="account-row">${avatar(52)}<div class="grow"><b>${esc(p.name || T('Sen', 'You'))}</b><small>${T('Yerel mod · veriler bu tarayıcıda', 'Local mode · data in this browser')}</small></div></div></div>`;
+    account = `<div class="surface account"><div class="account-row">${avatar(52)}<div class="grow"><b>${esc(p.name || T('Sen', 'You'))}</b><small>${T('Yerel mod · veriler bu tarayıcıda', 'Local mode · data in this browser')}</small></div></div></div>`;
   } else if (u?.isGuest) {
-    account = `<div class="glass account"><div class="account-row">${avatar(52)}<div class="grow"><b>${esc(p.name || T('Misafir', 'Guest'))}</b><small>${T('Misafir hesabı · bu cihaza bağlı', 'Guest account · tied to this device')}</small></div></div>
+    account = `<div class="surface account"><div class="account-row">${avatar(52)}<div class="grow"><b>${esc(p.name || T('Misafir', 'Guest'))}</b><small>${T('Misafir hesabı · bu cihaza bağlı', 'Guest account · tied to this device')}</small></div></div>
       <p class="secondary sm">${T('Hesap oluşturursan ilerlemen kaybolmaz ve tüm cihazlarında eşitlenir.', 'Create an account so your progress is never lost and syncs across devices.')}</p>
-      <button class="btn btn-primary" data-act="openAuthSheet">${I('cloud', 18)} ${T('Hesap oluştur veya giriş yap', 'Create account or sign in')}</button></div>`;
+      <button class="btn btn-primary" data-act="openAuthSheet">${I('cloud', 18)} ${T('Hesap oluştur veya giriş yap', 'Create Account or Sign In')}</button></div>`;
   } else {
-    account = `<div class="glass account"><div class="account-row">${avatar(52)}<div class="grow"><b>${esc(u?.name || p.name || u?.email || '')}</b><small>${esc(u?.email || '')}${u?.email ? ' · ' : ''}${providerLabel(u)}</small>
+    account = `<div class="surface account"><div class="account-row">${avatar(52)}<div class="grow"><b>${esc(u?.name || p.name || u?.email || '')}</b><small>${esc(u?.email || '')}${u?.email ? ' · ' : ''}${providerLabel(u)}</small>
       <span class="sync ${Cloud.state.error ? 'warn' : ''}">${I(Cloud.state.error ? 'cloud' : 'cloudCheck', 14)} ${sync}</span></div></div></div>`;
   }
 
   return `<header class="page-head"><h1 class="large-title">${T('Ayarlar', 'Settings')}</h1></header>
     ${account}
     <div class="section-label">${T('Öğrenme', 'Learning')}</div>
-    <div class="glass list-group">
+    <div class="surface list-group">
       ${cell('editLearning', 'target', '#3E8BFF', T('Dil ve amaç', 'Language & goal'), `${target().flag} ${D.GOALS[p.goal].title()}`)}
       <div class="cell static"><span class="skill-badge" style="--c:#8B7CFF;width:30px;height:30px">${I('chart', 16)}</span><span class="grow">${T('Seviye', 'Level')}</span><span class="tertiary">${D.LEVELS[p.level].cefr}</span></div>
       <div class="cell static"><span class="skill-badge" style="--c:#FF7A45;width:30px;height:30px">${I('clock', 16)}</span><span class="grow">${T('Günlük hedef', 'Daily goal')}</span><span class="tertiary">${minutesLabel(p.dailyMinutes)}</span></div>
-      <button class="cell" data-act="regenPlan" ${ui.busy.regen ? 'disabled' : ''}><span class="skill-badge" style="--c:#2EBD85;width:30px;height:30px">${I('wand', 16)}</span><span class="grow">${T('Planı yeniden oluştur', 'Regenerate plan')}</span>${ui.busy.regen ? '<span class="spinner"></span>' : ''}</button>
+      <button class="cell" data-act="regenPlan" ${ui.busy.regen ? 'disabled' : ''}><span class="skill-badge" style="--c:#2EBD85;width:30px;height:30px">${I('wand', 16)}</span><span class="grow">${T('Planı yeniden oluştur', 'Regenerate Plan')}</span>${ui.busy.regen ? '<span class="spinner"></span>' : ''}</button>
     </div>
     <div class="section-label">${T('Yapay zekâ', 'AI')}</div>
-    <div class="glass list-group">
+    <div class="surface list-group">
       ${cell('editAI', 'sparkles', '#D97757', T('Sağlayıcı', 'Provider'), `${AI.PROVIDERS[p.aiProvider].name}`)}
       ${cloudOn && !u?.isGuest ? `<button class="cell" data-act="toggleSyncKeys"><span class="skill-badge" style="--c:#636AFF;width:30px;height:30px">${I('key', 16)}</span><span class="grow">${T('Anahtarı hesabımda sakla', 'Keep key in my account')}</span><span class="switch ${syncKeysOn() ? 'on' : ''}"><i></i></span></button>` : ''}
     </div>
@@ -792,16 +806,16 @@ function renderSettings() {
     <div class="section-label">${T('Uygulama dili', 'App language')}</div>
     <div class="seg">${Object.entries(D.APP_LANGS).map(([k, l]) => `<button class="${p.appLanguage === k ? 'on' : ''}" data-act="setAppLang" data-v="${k}">${l.flag} ${l.native}</button>`).join('')}</div>
     <div class="section-label">${T('Uygulama gibi kullan', 'Use it like an app')}</div>
-    <div class="glass card tip-card"><span class="banner-ic">${I('phone', 20)}</span><p class="secondary sm">${T("iPhone: Safari'de Paylaş → <b>Ana Ekrana Ekle</b>. Android/Chrome: menü → <b>Uygulamayı yükle</b>.", 'iPhone: in Safari tap Share → <b>Add to Home Screen</b>. Android/Chrome: menu → <b>Install app</b>.')}</p></div>
+    <div class="surface card tip-card"><span class="banner-ic">${I('phone', 20)}</span><p class="secondary sm">${T("iPhone: Safari'de Paylaş → <b>Ana Ekrana Ekle</b>. Android/Chrome: menü → <b>Uygulamayı yükle</b>.", 'iPhone: in Safari tap Share → <b>Add to Home Screen</b>. Android/Chrome: menu → <b>Install app</b>.')}</p></div>
     <div class="section-label">${T('Veri', 'Data')}</div>
-    <div class="glass list-group">
-      ${cell('exportData', 'download', '#8E8E93', T('İlerlemeyi dışa aktar', 'Export progress'))}
+    <div class="surface list-group">
+      ${cell('exportData', 'download', '#8E8E93', T('İlerlemeyi dışa aktar', 'Export Progress'))}
       <label class="cell"><span class="skill-badge" style="--c:#8E8E93;width:30px;height:30px">${I('upload', 16)}</span><span class="grow">${T('İçe aktar', 'Import')}</span><input type="file" accept="application/json" data-input="importData" hidden>${I('chevron', 18, 'tertiary')}</label>
-      <button class="cell danger" data-act="resetAll"><span class="skill-badge" style="--c:#FF453A;width:30px;height:30px">${I('refresh', 16)}</span><span class="grow">${T('İlerlemeyi sıfırla', 'Reset progress')}</span></button>
+      <button class="cell danger" data-act="resetAll"><span class="skill-badge" style="--c:#FF453A;width:30px;height:30px">${I('refresh', 16)}</span><span class="grow">${T('İlerlemeyi sıfırla', 'Reset Progress')}</span></button>
     </div>
-    ${cloudOn && u ? `<div class="glass list-group">
-      <button class="cell danger" data-act="signOut"><span class="skill-badge" style="--c:#FF453A;width:30px;height:30px">${I('logout', 16)}</span><span class="grow">${T('Çıkış yap', 'Sign out')}</span></button>
-      ${!u.isGuest ? `<button class="cell danger" data-act="deleteAccount"><span class="skill-badge" style="--c:#FF453A;width:30px;height:30px">${I('trash', 16)}</span><span class="grow">${T('Hesabı sil', 'Delete account')}</span></button>` : ''}
+    ${cloudOn && u ? `<div class="surface list-group">
+      <button class="cell danger" data-act="signOut"><span class="skill-badge" style="--c:#FF453A;width:30px;height:30px">${I('logout', 16)}</span><span class="grow">${T('Çıkış yap', 'Sign Out')}</span></button>
+      ${!u.isGuest ? `<button class="cell danger" data-act="deleteAccount"><span class="skill-badge" style="--c:#FF453A;width:30px;height:30px">${I('trash', 16)}</span><span class="grow">${T('Hesabı sil', 'Delete Account')}</span></button>` : ''}
     </div>` : ''}
     <p class="footnote center">LinguaPath · ${cloudOn ? (u?.isGuest ? T('Misafir verileri bu cihazdaki anonim hesapta', 'Guest data lives in an anonymous account on this device') : T('Verilerin Firebase hesabında güvenle saklanır', 'Your data is stored securely in your Firebase account')) : T('Verilerin yalnızca bu tarayıcıda saklanır', 'Your data is stored only in this browser')}</p>`;
 }
@@ -846,22 +860,22 @@ function renderLesson() {
       T('Yeni kelimeleri sesli tekrar etmek hafızaya yerleşmelerini hızlandırır.', 'Repeating new words out loud helps them stick.'),
       T('Hata yapmak öğrenmenin en hızlı yolu — hatalarını sonra tekrar edeceğiz.', "Mistakes are the fastest way to learn — we'll review yours."),
       T('Öğrendiğin bir cümleyi bugün gerçek hayatta kullanmayı dene.', 'Try using a sentence you learn today in real life.')];
-    return `<div class="screen lesson center-col"><div class="nav-row"><button class="round-btn glass" data-act="closeLesson" aria-label="close">${I('x', 20)}</button></div><div class="grow"></div>
+    return `<div class="screen lesson center-col"><div class="nav-row"><button class="round-btn bar-btn" data-act="closeLesson" aria-label="${T('Kapat', 'Close')}">${I('x', 20)}</button></div><div class="grow"></div>
       <div class="orb small" style="--c:${sk.color}">${I(SKILL_ICON[L.spec.skill], 30)}</div>
       <h2 class="title2 center">${esc(L.spec.title)}</h2><p class="secondary">${T('Dersin sana özel hazırlanıyor…', 'Preparing your personal lesson…')}</p>
-      <div class="grow"></div><div class="glass card tip-card"><span class="banner-ic">${I('bulb', 20)}</span><p class="secondary sm">${tips[Math.floor(Math.random() * tips.length)]}</p></div></div>`;
+      <div class="grow"></div><div class="surface card tip-card"><span class="banner-ic">${I('bulb', 20)}</span><p class="secondary sm">${tips[Math.floor(Math.random() * tips.length)]}</p></div></div>`;
   }
   if (L.phase === 'failed') {
     return `<div class="screen lesson center-col"><div class="grow"></div><span class="big-ic warn">${I('cloud', 40)}</span><h2 class="title2">${T('Ders hazırlanamadı', "Couldn't prepare the lesson")}</h2>
       <p class="secondary center">${esc(L.error)}</p><div class="grow"></div>
-      <div class="dock static"><button class="btn btn-primary" data-act="retryLesson">${T('Tekrar dene', 'Try again')}</button><button class="btn btn-plain" data-act="closeLesson">${T('Kapat', 'Close')}</button></div></div>`;
+      <div class="dock static"><button class="btn btn-primary" data-act="retryLesson">${T('Tekrar dene', 'Try Again')}</button><button class="btn btn-plain" data-act="closeLesson">${T('Kapat', 'Close')}</button></div></div>`;
   }
   if (L.phase === 'intro') {
     const c = L.content;
-    return `<div class="screen lesson"><div class="nav-row"><button class="round-btn glass" data-act="closeLesson" aria-label="close">${I('x', 20)}</button></div>
+    return `<div class="screen lesson"><div class="nav-row"><button class="round-btn bar-btn" data-act="closeLesson" aria-label="${T('Kapat', 'Close')}">${I('x', 20)}</button></div>
       <div class="lesson-body"><span class="pill" style="--c:${sk.color}">${I(SKILL_ICON[L.spec.skill], 15)} ${sk.title()}</span>
         <h1 class="large-title">${esc(L.spec.title)}</h1>${c.intro ? `<p class="secondary lead">${esc(c.intro)}</p>` : ''}
-        ${c.vocabulary.length ? `<div class="section-label">${T('Bu dersin kelimeleri', 'Words in this lesson')}</div><div class="glass list-group">${c.vocabulary.map(v => `
+        ${c.vocabulary.length ? `<div class="section-label">${T('Bu dersin kelimeleri', 'Words in this lesson')}</div><div class="surface list-group">${c.vocabulary.map(v => `
           <div class="cell static vocab">${speakBtn(v.word)}<span class="grow"><b>${esc(v.word)}</b><small>${esc(v.meaning)}</small>${v.example ? `<small class="example">${esc(v.example)}</small>` : ''}</span></div>`).join('')}</div>` : ''}
         <p class="tertiary sm">${T(`${c.exercises.length} alıştırma · yaklaşık ${L.spec.estimatedMinutes} dk`, `${c.exercises.length} exercises · about ${L.spec.estimatedMinutes} min`)}</p></div>
       <div class="dock"><button class="btn btn-primary" data-act="beginLesson">${T('Başla', 'Start')}</button></div></div>`;
@@ -875,11 +889,11 @@ function renderLesson() {
   let bottom;
   if (!L.check || L.check === 'checking') {
     bottom = `<div class="dock"><button class="btn btn-primary" id="checkBtn" data-act="check" ${canCheck() && !L.check ? '' : 'disabled'}>
-      ${L.check === 'checking' ? '<span class="spinner"></span>' : ex.type === 'grammarTip' ? T('Anladım', 'Got it') : T('Kontrol et', 'Check')}</button></div>`;
+      ${L.check === 'checking' ? '<span class="spinner"></span>' : ex.type === 'grammarTip' ? T('Anladım', 'Got It') : T('Kontrol et', 'Check')}</button></div>`;
   } else {
     bottom = renderFeedback(L.check);
   }
-  return `<div class="screen lesson"><div class="nav-row lesson-top"><button class="round-btn glass" data-act="quitLesson" aria-label="close">${I('x', 20)}</button>
+  return `<div class="screen lesson"><div class="nav-row lesson-top"><button class="round-btn bar-btn" data-act="quitLesson" aria-label="${T('Kapat', 'Close')}">${I('x', 20)}</button>
       <div class="progress"><i style="width:${Math.max(4, frac * 100)}%"></i></div>${L.combo >= 2 ? `<span class="combo">${I('flame', 15)} ${L.combo}</span>` : `<span class="step-count">${L.index + 1}/${total}</span>`}</div>
     <div class="lesson-body" id="exBody">${renderExercise(ex, locked)}</div>${bottom}</div>`;
 }
@@ -892,7 +906,7 @@ const KIND = {
 };
 
 function promptCard(text, speakable = true) {
-  return `<div class="glass prompt">${speakable ? speakBtn(text.replace(/___/g, '…')) : ''}<div class="grow prompt-text">${esc(text)}</div></div>`;
+  return `<div class="surface prompt">${speakable ? speakBtn(text.replace(/___/g, '…')) : ''}<div class="grow prompt-text">${esc(text)}</div></div>`;
 }
 
 function renderExercise(ex, locked) {
@@ -906,26 +920,26 @@ function renderExercise(ex, locked) {
     return (ex.prompt ? promptCard(shown, fill && !sel) : '') + `<div class="list">` + options.map((o, i) => `
       <button class="option choice ${sel === o ? 'on' : ''}" data-act="choose" data-i="${i}" ${dis}><span class="num">${i + 1}</span><span class="grow"><b>${esc(o)}</b></span></button>`).join('') + `</div>`;
   };
-  const textArea = (ph, rows = 3) => `<textarea class="input glass answer" rows="${rows}" data-input="answer" placeholder="${ph}" ${dis} autocapitalize="sentences" autocomplete="off" spellcheck="false">${esc(r?.value || '')}</textarea>`;
+  const textArea = (ph, rows = 3) => `<textarea class="input answer" rows="${rows}" data-input="answer" placeholder="${ph}" ${dis} autocapitalize="sentences" autocomplete="off" spellcheck="false">${esc(r?.value || '')}</textarea>`;
 
   let body = '';
   switch (ex.type) {
     case 'grammarTip':
       body = `<div class="kind">${I('bulb', 15)} ${T('Gramer ipucu', 'Grammar tip')}</div><h2 class="title2">${esc(ex.instruction || T('Gramer ipucu', 'Grammar tip'))}</h2>
-        <div class="glass tip">${esc(ex.prompt.replace(/\\n/g, '\n'))}</div>${ex.explanation ? `<p class="secondary">${esc(ex.explanation)}</p>` : ''}`;
+        <div class="surface tip">${esc(ex.prompt.replace(/\\n/g, '\n'))}</div>${ex.explanation ? `<p class="secondary">${esc(ex.explanation)}</p>` : ''}`;
       break;
     case 'multipleChoice': body = choices(ex.options || [], false); break;
     case 'fillBlank': body = ex.options?.length ? choices(ex.options, true) : promptCard(ex.prompt) + textArea(T('Boşluğu doldur', 'Fill in the blank'), 2); break;
     case 'translate': body = promptCard(ex.prompt) + textArea(T('Çevirini yaz', 'Type your translation')); break;
     case 'reorder': {
       const words = ex.words || [];
-      body = `<div class="glass prompt"><div class="prompt-text">${esc(ex.prompt)}</div></div>
+      body = `<div class="surface prompt"><div class="prompt-text">${esc(ex.prompt)}</div></div>
         <div class="answer-line">${L.picked.map(i => `<button class="word" data-act="unpick" data-i="${i}" ${dis}>${esc(words[i])}</button>`).join('')}</div>
         <div class="bank">${words.map((w, i) => L.picked.includes(i) ? `<span class="word ghost">${esc(w)}</span>` : `<button class="word" data-act="pick" data-i="${i}" ${dis}>${esc(w)}</button>`).join('')}</div>`;
       break;
     }
     case 'reading':
-      body = `<div class="glass passage"><div class="row-gap">${speakBtn(ex.passage)}${speakBtn(ex.passage, true)}</div><p>${esc(ex.passage)}</p></div>` +
+      body = `<div class="surface passage"><div class="row-gap">${speakBtn(ex.passage)}${speakBtn(ex.passage, true)}</div><p>${esc(ex.passage)}</p></div>` +
         (ex.questions || []).map((q, qi) => `<h3 class="headline q">${qi + 1}. ${esc(q.question)}</h3><div class="list">${(q.options || []).map((o, oi) => `
           <button class="option compact ${L.answers[qi] === o ? 'on' : ''}" data-act="readAns" data-q="${qi}" data-i="${oi}" ${dis}><span class="grow"><b>${esc(o)}</b></span></button>`).join('')}</div>`).join('');
       break;
@@ -933,13 +947,13 @@ function renderExercise(ex, locked) {
       body = `<div class="listen">${speakBtn(ex.prompt, false, 'xl')}${speakBtn(ex.prompt, true, 'md')}</div>${textArea(T(`Duyduğunu ${target().name()} yaz`, `Type what you hear in ${target().name()}`), 2)}`;
       break;
     case 'speaking':
-      body = promptCard(ex.prompt) + `<div class="mic-wrap"><button class="mic ${L.listening ? 'rec' : ''}" data-act="mic" ${dis} aria-label="mic">${I(L.listening ? 'stop' : 'mic', 34)}</button>
+      body = promptCard(ex.prompt) + `<div class="mic-wrap"><button class="mic ${L.listening ? 'rec' : ''}" data-act="mic" ${dis} aria-label="${T('Mikrofon', 'Microphone')}">${I(L.listening ? 'stop' : 'mic', 34)}</button>
         <p class="secondary sm">${L.listening ? T('Dinliyorum… bitince dokun', 'Listening… tap when done') : SR ? T('Mikrofona dokun ve konuş', 'Tap the mic and speak') : T('Bu tarayıcıda konuşma tanıma yok — cevabını yaz', 'No speech recognition here — type your answer')}</p></div>
-        ${SR ? (L.transcript ? `<div class="glass card"><small class="tertiary">${T('Algılanan', 'Heard')}</small><div id="transcript"><b>${esc(L.transcript)}</b></div></div>` : '<div id="transcript"></div>') : textArea(T('Cevabını yaz', 'Type your answer'), 2)}
+        ${SR ? (L.transcript ? `<div class="surface card"><small class="tertiary">${T('Algılanan', 'Heard')}</small><div id="transcript"><b>${esc(L.transcript)}</b></div></div>` : '<div id="transcript"></div>') : textArea(T('Cevabını yaz', 'Type your answer'), 2)}
         ${locked ? '' : `<button class="link center-block" data-act="skipSpeak">${T('Şu an konuşamıyorum', "Can't speak right now")}</button>`}`;
       break;
     case 'writing':
-      body = `<div class="glass prompt"><div class="prompt-text">${esc(ex.prompt)}</div></div>${textArea(T('Buraya yaz…', 'Write here…'), 7)}
+      body = `<div class="surface prompt"><div class="prompt-text">${esc(ex.prompt)}</div></div>${textArea(T('Buraya yaz…', 'Write here…'), 7)}
         <div class="row-between tertiary xs"><span id="wc">${wordCount(r?.value)} ${T('kelime', 'words')}</span><span>${I('sparkles', 13)} ${T('Yapay zekâ değerlendirecek', 'AI will review it')}</span></div>`;
       break;
   }
@@ -961,14 +975,14 @@ function renderFeedback(res) {
 }
 
 function renderFinished(rw) {
-  const tile = (ic, title, val, c) => `<div class="glass rtile" style="--c:${c}">${I(ic, 18)}<b>${val}</b><small>${title}</small></div>`;
+  const tile = (ic, title, val, c) => `<div class="surface rtile" style="--c:${c}">${I(ic, 18)}<b>${val}</b><small>${title}</small></div>`;
   return `<div class="screen lesson center-col finished"><canvas id="confetti"></canvas><div class="grow"></div>
-    <div class="finish-ring">${ring(rw.accuracy, 132, 14, 'var(--good)', 'var(--ring-b)')}<span>${I(rw.goalJustMet ? 'flame' : 'check', 46)}</span></div>
+    <div class="finish-ring">${ring(rw.accuracy, 132, 14, 'var(--green)', 'var(--green)')}<span>${I(rw.goalJustMet ? 'flame' : 'check', 46)}</span></div>
     <h1 class="display">${T('Ders tamamlandı', 'Lesson complete')}</h1>
     <p class="secondary center lead">${esc(plain(D.afterLesson(rw.accuracy, S.profile.goal)))}</p>
     <div class="rtiles">${tile('bolt', 'XP', `+${rw.xp}`, '#8B7CFF')}${tile('target', T('Doğruluk', 'Accuracy'), T('%' + Math.round(rw.accuracy * 100), Math.round(rw.accuracy * 100) + '%'), '#2EBD85')}${tile('clock', T('Süre', 'Time'), minutesLabel(Math.max(1, Math.round(rw.seconds / 60))), '#3E8BFF')}</div>
-    ${rw.goalJustMet ? `<div class="glass card banner flame-banner"><span class="banner-ic">${I('flame', 20)}</span><div class="grow"><b>${T('Günlük hedef tamamlandı', 'Daily goal complete')}</b><small>${T(`${rw.streak} günlük seri`, `${rw.streak}-day streak`)}</small></div></div>` : ''}
-    ${rw.achievements.map(a => `<div class="glass card banner"><span class="medal">${a.icon}</span><div class="grow"><b>${T('Yeni rozet', 'New badge')}: ${a.t()}</b><small>${a.d()}</small></div><span class="tertiary sm">+20 ${I('gem', 13)}</span></div>`).join('')}
+    ${rw.goalJustMet ? `<div class="surface card banner flame-banner"><span class="banner-ic">${I('flame', 20)}</span><div class="grow"><b>${T('Günlük hedef tamamlandı', 'Daily goal complete')}</b><small>${T(`${rw.streak} günlük seri`, `${rw.streak}-day streak`)}</small></div></div>` : ''}
+    ${rw.achievements.map(a => `<div class="surface card banner"><span class="medal">${a.icon}</span><div class="grow"><b>${T('Yeni rozet', 'New badge')}: ${a.t()}</b><small>${a.d()}</small></div><span class="tertiary sm">+20 ${I('gem', 13)}</span></div>`).join('')}
     <p class="gem-text">${I('gem', 16)} +${rw.gems}</p><div class="grow"></div>
     <div class="dock static"><button class="btn btn-primary" data-act="closeLesson">${T('Devam', 'Continue')}</button></div></div>`;
 }
@@ -1081,22 +1095,22 @@ function sendChat() {
 function renderChat() {
   const c = ui.chat;
   const auto = localStorage.getItem('lp-autospeak') !== '0';
-  return `<div class="screen chat"><div class="chat-head glass-bar"><button class="round-btn glass" data-act="closeChat" aria-label="back">${I('back', 20)}</button>
+  return `<div class="screen chat"><div class="chat-head bar"><button class="round-btn bar-btn" data-act="closeChat" aria-label="${T('Geri', 'Back')}">${I('back', 20)}</button>
       <div class="grow center-col tight"><b>${esc(c.scenario.title)}</b><small class="tertiary">${target().flag} ${target().name()}</small></div>
-      <button class="round-btn glass" data-act="toggleAutoSpeak" aria-label="auto speak">${I(auto ? 'speaker' : 'speakerOff', 20)}</button></div>
+      <button class="round-btn bar-btn" data-act="toggleAutoSpeak" aria-label="${T('Otomatik seslendirme', 'Auto speak')}">${I(auto ? 'speaker' : 'speakerOff', 20)}</button></div>
     <div class="chat-body" id="chatBody">
       <div class="chat-intro"><span class="tile-emoji">${c.scenario.emoji}</span><p class="tertiary xs">${T('Çeviri için mesaja dokun · Hoparlörle dinle · Mikrofonla konuş', 'Tap a message for translation · Listen · Speak with the mic')}</p></div>
       ${c.messages.map((m, i) => `<div class="msg ${m.user ? 'me' : 'ai'}">
         <div class="bubble-row"><div class="bubble" data-act="toggleTr" data-i="${i}">${esc(m.text)}${m.show && m.translation ? `<span class="tr">${esc(m.translation)}</span>` : ''}</div>
-          ${m.user ? '' : `<button class="icon-plain" data-act="speak" data-text="${esc(m.text)}" aria-label="speak">${I('speaker', 18)}</button>`}</div>
+          ${m.user ? '' : `<button class="icon-plain" data-act="speak" data-text="${esc(m.text)}" aria-label="${T('Dinle', 'Listen')}">${I('speaker', 18)}</button>`}</div>
         ${m.correction ? `<div class="correction">${I('pencil', 13)} ${esc(m.correction)}</div>` : ''}</div>`).join('')}
       ${c.thinking ? '<div class="msg ai"><div class="bubble typing"><i></i><i></i><i></i></div></div>' : ''}
       ${c.error ? `<div class="center-col"><p class="form-error">${esc(c.error)}</p><button class="link" data-act="retryChat">${T('Tekrar dene', 'Retry')}</button></div>` : ''}
     </div>
-    <div class="composer glass-bar">
-      <button class="round-btn ${c.listening ? 'rec' : 'glass'}" data-act="chatMic" aria-label="mic">${I(c.listening ? 'stop' : 'mic', 20)}</button>
+    <div class="composer bar">
+      <button class="round-btn ${c.listening ? 'rec' : 'bar-btn'}" data-act="chatMic" aria-label="${T('Mikrofon', 'Microphone')}">${I(c.listening ? 'stop' : 'mic', 20)}</button>
       <div class="composer-field"><textarea rows="1" id="chatInput" data-input="chat" placeholder="${T(`${target().name()} yaz veya konuş`, `Type or speak in ${target().name()}`)}">${esc(c.input)}</textarea>
-      <button class="send" data-act="sendChat" id="sendBtn" ${c.input.trim() && !c.thinking ? '' : 'disabled'} aria-label="send">${I('send', 18)}</button></div></div></div>`;
+      <button class="send" data-act="sendChat" id="sendBtn" ${c.input.trim() && !c.thinking ? '' : 'disabled'} aria-label="${T('Gönder', 'Send')}">${I('send', 18)}</button></div></div></div>`;
 }
 
 // =====================================================================
@@ -1167,7 +1181,7 @@ const actions = {
     if (f.mode === 'signup') return runAuth('email', () => Cloud.signUpWithEmail(f.email, f.password, f.name));
     return runAuth('email', () => Cloud.signInWithEmail(f.email, f.password));
   },
-  openAuthSheet: () => { ui.authSheet = true; ui.authForm = newAuthForm(); render(); window.scrollTo(0, 0); },
+  openAuthSheet: () => { ui.authSheet = true; ui.authForm = newAuthForm('choose'); render(); window.scrollTo(0, 0); },
   closeAuthSheet: () => { ui.authSheet = false; ui.authForm = null; render(); },
   hideGuest: () => { sessionStorage.setItem('lp-hide-guest', '1'); render(); },
   signOut: async () => {
@@ -1368,7 +1382,7 @@ document.addEventListener('input', e => {
     ui.aiForm.key = el.value.trim();
     const test = $app.querySelector('[data-act="aiTest"]'); if (test) test.disabled = !ui.aiForm.key;
     const next = $app.querySelector('[data-act="obNext"]');
-    if (next && STEPS[ui.step] === 'ai') next.textContent = ui.aiForm.key ? T('Planımı oluştur', 'Create my plan') : T('Şimdilik atla', 'Skip for now');
+    if (next && STEPS[ui.step] === 'ai') next.textContent = ui.aiForm.key ? T('Planımı oluştur', 'Create My Plan') : T('Şimdilik atla', 'Skip for Now');
   } else if (k === 'answer') {
     ui.lesson.response = { type: 'text', value: el.value };
     const b = document.getElementById('checkBtn'); if (b) b.disabled = !canCheck();
