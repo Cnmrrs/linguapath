@@ -83,6 +83,9 @@ enum TargetLanguage: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    /// Latin olmayan alfabe: Latin harfleriyle gösterim ve yazım sunulur
+    var usesCyrillic: Bool { self == .russian }
+
     var hello: String {
         switch self {
         case .english: return "Hello!"
@@ -92,6 +95,53 @@ enum TargetLanguage: String, Codable, CaseIterable, Identifiable {
         case .spanish: return "¡Hola!"
         case .russian: return "Привет!"
         }
+    }
+}
+
+// MARK: - Latin harfleriyle yazım (Kiril → Latin)
+
+enum TranslitMode: String, Codable, CaseIterable, Identifiable {
+    /// Asıl yazı + altında Latin
+    case both
+    /// Yalnızca Latin harfleri
+    case latin
+    case off
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .both: return T("İkisi", "Both")
+        case .latin: return T("Latin", "Latin")
+        case .off: return T("Kapalı", "Off")
+        }
+    }
+}
+
+enum Translit {
+    private static let map: [Character: String] = [
+        "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "yo", "ж": "zh", "з": "z", "и": "i", "й": "y",
+        "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f",
+        "х": "kh", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "shch", "ъ": "", "ы": "y", "ь": "'", "э": "e", "ю": "yu", "я": "ya"
+    ]
+
+    static func hasCyrillic(_ s: String) -> Bool {
+        s.unicodeScalars.contains { (0x0400...0x04FF).contains($0.value) }
+    }
+
+    /// "Привет" → "Privet" (web sürümüyle aynı tablo)
+    static func latin(_ s: String) -> String {
+        guard hasCyrillic(s) else { return s }
+        var out = ""
+        for ch in s {
+            let lower = ch.lowercased().first ?? ch
+            guard let r = map[lower] else { out.append(ch); continue }
+            if ch != lower, let first = r.first {
+                out += first.uppercased() + r.dropFirst()
+            } else {
+                out += r
+            }
+        }
+        return out
     }
 }
 

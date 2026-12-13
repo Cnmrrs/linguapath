@@ -5,11 +5,13 @@ import Observation
 final class OnboardingDraft {
     var name = ""
     var appLanguage: AppLanguage = SharedStore.shared.appLanguage
-    var target: TargetLanguage?
+    /// Seçilen diller (sırayla); ilki aktif dil olur
+    var targets: [TargetLanguage] = []
+    var levels: [TargetLanguage: ProficiencyLevel] = [:]
+    var target: TargetLanguage? { targets.first }
     var goal: LearningGoal?
     var goalDetails = ""
     var skills: Set<Skill> = []
-    var level: ProficiencyLevel?
     var dailyMinutes = 10
     var reminderTime: Date = Calendar.current.date(bySettingHour: 19, minute: 0, second: 0, of: Date()) ?? Date()
     var provider: AIProviderKind = .claude
@@ -20,19 +22,22 @@ final class OnboardingDraft {
 
     func makeProfile() -> UserProfile {
         let comps = Calendar.current.dateComponents([.hour, .minute], from: reminderTime)
+        let codes = targets.isEmpty ? [appLanguage.learnableLanguages[0]] : targets
+        let langs = codes.map { LanguageEntry(code: $0, level: levels[$0] ?? .beginner) }
         return UserProfile(
             name: name.trimmingCharacters(in: .whitespaces),
             appLanguage: appLanguage,
-            target: target ?? appLanguage.learnableLanguages[0],
+            target: codes[0],
             goal: goal ?? .personal,
             goalDetails: goalDetails,
             skills: Skill.allCases.filter { skills.contains($0) },
-            level: level ?? .beginner,
+            level: langs[0].level,
             dailyMinutes: dailyMinutes,
             reminderHour: comps.hour ?? 19,
             reminderMinute: comps.minute ?? 0,
             aiProvider: provider,
-            aiModel: model
+            aiModel: model,
+            languages: langs
         )
     }
 }
@@ -113,10 +118,10 @@ struct OnboardingFlow: View {
 
     private var canContinue: Bool {
         switch step {
-        case .target: return draft.target != nil
+        case .target: return !draft.targets.isEmpty
         case .goal: return draft.goal != nil
         case .skills: return !draft.skills.isEmpty
-        case .level: return draft.level != nil
+        case .level: return draft.targets.allSatisfy { draft.levels[$0] != nil }
         default: return true
         }
     }
@@ -195,7 +200,7 @@ private struct WelcomeStep: View {
                         SelectableCard(selected: draft.appLanguage == lang) {
                             SharedStore.shared.appLanguage = lang
                             draft.appLanguage = lang
-                            if let t = draft.target, !lang.learnableLanguages.contains(t) { draft.target = nil }
+                            draft.targets.removeAll { !lang.learnableLanguages.contains($0) }
                         } content: {
                             HStack {
                                 Text(lang.flag).font(.title)
@@ -230,20 +235,31 @@ private struct TargetStep: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            StepTitle(emoji: "🗺️", title: T("Hangi dili öğrenmek istiyorsun?", "Which language do you want to learn?"))
+            StepTitle(emoji: "🗺️", title: T("Hangi dilleri öğrenmek istiyorsun?", "Which languages do you want to learn?"),
+                      subtitle: T("Birden fazla seçebilirsin. İlk seçtiğinle başlarsın; diğerlerine istediğin an geçersin.", "Pick one or more. You start with the first; switch to the others anytime."))
             ForEach(draft.appLanguage.learnableLanguages) { lang in
-                SelectableCard(selected: draft.target == lang) { draft.target = lang } content: {
+                let index = draft.targets.firstIndex(of: lang)
+                SelectableCard(selected: index != nil) {
+                    if let index { draft.targets.remove(at: index) } else { draft.targets.append(lang) }
+                } content: {
                     HStack(spacing: 14) {
                         Text(lang.flag).font(.system(size: 28))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(lang.localizedName).font(.body.weight(.medium))
-                            Text("\(lang.nativeName) · \(lang.hello)").font(.subheadline).foregroundStyle(.secondary)
+                            Text(lang.usesCyrillic ? "\(lang.nativeName) · \(lang.hello) · \(T("Latin harfleriyle de gösterilir", "also shown in Latin letters"))" : "\(lang.nativeName) · \(lang.hello)")
+                                .font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Image(systemName: draft.target == lang ? "checkmark.circle.fill" : "circle")
-                            .font(.title3).foregroundStyle(draft.target == lang ? Color.accentFill : Color(.tertiaryLabel))
+                        if let index, draft.targets.count > 1 {
+                            Text("\(index + 1)").font(.footnote.weight(.bold)).foregroundStyle(.white)
+                                .frame(width: 24, height: 24).background(Color.accentFill, in: Circle())
+                        } else {
+                            Image(systemName: index != nil ? "checkmark.circle.fill" : "circle")
+                                .font(.title3).foregroundStyle(index != nil ? Color.accentFill : Color(.tertiaryLabel))
+                        }
                     }
                 }
+                .accessibilityAddTraits(index != nil ? .isSelected : [])
             }
         }
     }
@@ -251,11 +267,12 @@ private struct TargetStep: View {
 
 private struct GoalStep: View {
     @Bindable var draft: OnboardingDraft
+    private var names: String { draft.targets.map(\.localizedName).joined(separator: ", ") }
     private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            StepTitle(emoji: "🎯", title: T("Neden \(draft.target?.localizedName ?? "") öğrenmek istiyorsun?", "Why do you want to learn \(draft.target?.localizedName ?? "")?"),
+            StepTitle(emoji: "🎯", title: T("Neden \(names) öğrenmek istiyorsun?", "Why do you want to learn \(names)?"),
                       subtitle: T("Programını tamamen buna göre hazırlayacağız.", "We'll build your whole program around this."))
             LazyVGrid(columns: columns, spacing: 12) {
                 ForEach(LearningGoal.allCases) { goal in
@@ -321,16 +338,34 @@ private struct LevelStep: View {
     @Bindable var draft: OnboardingDraft
 
     var body: some View {
-        VStack(spacing: 8) {
-            StepTitle(emoji: "📶", title: T("\(draft.target?.localizedName ?? "") seviyen ne?", "What's your \(draft.target?.localizedName ?? "") level?"))
-            ForEach(ProficiencyLevel.allCases) { level in
-                SelectableCard(selected: draft.level == level) { draft.level = level } content: {
-                    HStack {
-                        Text(level.cefr).font(.subheadline.weight(.bold)).foregroundStyle(Color.brand)
-                            .frame(width: 44, height: 32).background(Color.fill2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        Text(level.title).font(.body.weight(.medium))
-                        Spacer()
+        if draft.targets.count <= 1, let lang = draft.target {
+            VStack(spacing: 8) {
+                StepTitle(emoji: "📶", title: T("\(lang.localizedName) seviyen ne?", "What's your \(lang.localizedName) level?"))
+                ForEach(ProficiencyLevel.allCases) { level in
+                    SelectableCard(selected: draft.levels[lang] == level) { draft.levels[lang] = level } content: {
+                        HStack {
+                            Text(level.cefr).font(.subheadline.weight(.bold)).foregroundStyle(Color.brand)
+                                .frame(width: 44, height: 32).background(Color.fill2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            Text(level.title).font(.body.weight(.medium))
+                            Spacer()
+                        }
                     }
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                StepTitle(emoji: "📶", title: T("Seviyelerin ne?", "What are your levels?"),
+                          subtitle: T("Her dil için ayrı seç. A0 = hiç bilmiyorum.", "Choose one for each language. A0 = none at all."))
+                ForEach(draft.targets) { lang in
+                    Text("\(lang.flag) \(lang.localizedName)").eyebrow().padding(.leading, 16).padding(.top, 8)
+                    Picker("\(lang.localizedName)", selection: Binding(
+                        get: { draft.levels[lang] ?? .beginner },
+                        set: { draft.levels[lang] = $0 })) {
+                        ForEach(ProficiencyLevel.allCases) { Text($0.cefr).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .onAppear { if draft.levels[lang] == nil { draft.levels[lang] = .beginner } }
+                    Text((draft.levels[lang] ?? .beginner).title).font(.footnote).foregroundStyle(.secondary).padding(.leading, 16)
                 }
             }
         }

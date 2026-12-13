@@ -46,7 +46,7 @@ final class LessonViewModel {
 
     var canCheck: Bool {
         guard let ex = current else { return false }
-        if ex.type == .grammarTip { return true }
+        if ex.isTeaching { return true }
         guard let r = response else { return false }
         return !r.isEmpty
     }
@@ -76,7 +76,7 @@ final class LessonViewModel {
 
     func check(app: AppState) async {
         guard let ex = current, let profile = app.profile else { return }
-        if ex.type == .grammarTip {
+        if ex.isTeaching {
             next(app: app)
             return
         }

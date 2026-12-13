@@ -6,6 +6,7 @@ struct HomeView: View {
     @State private var unlockConfirm = false
 
     @State private var selectedUnit: Int?
+    @State private var showLanguages = false
 
     var body: some View {
         NavigationStack {
@@ -43,17 +44,42 @@ struct HomeView: View {
             .accessibilityAddTraits(.isHeader)
             Spacer()
             if let p = app.profile {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(p.target.rawValue.uppercased()).font(.subheadline.weight(.semibold))
-                    Text(p.level.cefr).font(.footnote).foregroundStyle(.secondary)
+                // Dil çipi: öğrenilen diller arasında geçiş menüsü
+                Menu {
+                    Picker(T("Aktif dil", "Active language"), selection: Binding(
+                        get: { p.target },
+                        set: { code in Task { await app.switchLanguage(to: code) } })) {
+                        ForEach(p.languages) { l in
+                            Text("\(l.code.flag) \(l.code.localizedName) · \(l.level.cefr)").tag(l.code)
+                        }
+                    }
+                    Divider()
+                    Button { showLanguages = true } label: {
+                        Label(T("Dil ekle veya düzenle", "Add or Edit Languages"), systemImage: "plus")
+                    }
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("\(p.target.flag) \(p.target.rawValue.uppercased())").font(.subheadline.weight(.semibold))
+                        Text(p.level.cefr).font(.footnote).foregroundStyle(.secondary)
+                        if p.languages.count > 1 {
+                            Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 14).frame(height: 44)
+                    .liquidGlass(Capsule())
                 }
-                .padding(.horizontal, 14).frame(height: 44)
-                .liquidGlass(Capsule())
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(p.target.localizedName), \(p.level.cefr)")
+                .accessibilityLabel(T("Dil: \(p.target.localizedName), \(p.level.cefr)", "Language: \(p.target.localizedName), \(p.level.cefr)"))
+                .accessibilityHint(T("Diller arasında geçiş yap", "Switch between languages"))
             }
         }
         .padding(.top, 8)
+        .sheet(isPresented: $showLanguages) {
+            NavigationStack {
+                LanguagesView()
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button(T("Bitti", "Done")) { showLanguages = false } } }
+            }
+        }
     }
 
     // MARK: Günlük hedef kartı — imza öğesi
@@ -85,7 +111,16 @@ struct HomeView: View {
 
     @ViewBuilder
     private var nextLessonSection: some View {
-        if let next = app.nextLesson {
+        if app.plan == nil && app.isRegeneratingPlan, let p = app.profile {
+            VStack(spacing: 10) {
+                ProgressView().controlSize(.large)
+                Text(T("\(p.target.localizedName) planın hazırlanıyor…", "Building your \(p.target.localizedName) plan…")).font(.headline)
+                Text(T("Seviyene göre, en baştan öğreterek ilerleyen bir plan.", "A plan matched to your level that teaches from the ground up."))
+                    .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .card(padding: 24)
+        } else if let next = app.nextLesson {
             VStack(alignment: .leading, spacing: 8) {
                 Text(T("Sıradaki Ders", "Next Lesson")).font(.headline).padding(.horizontal, 4)
                 Button { app.activeLesson = next } label: {

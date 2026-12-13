@@ -59,6 +59,7 @@ struct TutorChatView: View {
                 .floatingBottomBar { inputBar }
             }
         }
+        .environment(\.translitMode, app.profile?.effectiveTranslit ?? .off)
         .navigationTitle(T("Eğitmen", "Tutor"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -105,7 +106,9 @@ struct TutorChatView: View {
         VStack(alignment: m.isUser ? .trailing : .leading, spacing: 4) {
             HStack(alignment: .bottom, spacing: 2) {
                 if m.isUser { Spacer(minLength: 40) }
-                Text(m.text).font(.body)
+                Group {
+                    if m.isUser { Text(m.text).font(.body) } else { TLText(text: m.text, font: .body, subFont: .footnote) }
+                }
                 .padding(.horizontal, 16).padding(.vertical, 12)
                 .foregroundStyle(m.isUser ? .white : .primary)
                 .background(m.isUser ? Color.accentFill : Color.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -126,7 +129,7 @@ struct TutorChatView: View {
             if let correction = m.correction, !correction.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Circle().fill(Color.accentFill).frame(width: 8, height: 8)
-                    (Text(T("İpucu: ", "Tip: ")).fontWeight(.semibold).foregroundColor(.primary) + Text(correction))
+                    (Text(T("İpucu: ", "Tip: ")).fontWeight(.semibold).foregroundColor(.primary) + Text(Translit.inline(correction, app.profile?.effectiveTranslit ?? .off)))
                 }
                 .font(.footnote)
                 .foregroundStyle(.secondary)

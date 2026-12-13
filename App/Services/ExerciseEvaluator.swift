@@ -27,7 +27,9 @@ struct CheckResult: Equatable {
 
 enum TextMatcher {
     static func normalize(_ s: String) -> String {
-        let folded = s.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        // Kiril ve Latin harfleriyle yazılan cevaplar eşdeğer sayılır ("спасибо" = "spasibo")
+        let base = Translit.hasCyrillic(s) ? Translit.latin(s.replacingOccurrences(of: "ь", with: "").replacingOccurrences(of: "Ь", with: "")) : s
+        let folded = base.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
         let cleaned = folded.unicodeScalars.map { CharacterSet.punctuationCharacters.contains($0) || CharacterSet.symbols.contains($0) ? " " : String($0) }.joined()
         return cleaned.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }
@@ -56,7 +58,7 @@ enum ExerciseEvaluator {
     static func evaluate(_ ex: Exercise, response: ExerciseResponse, profile: UserProfile) async -> CheckResult {
         let answer = ex.answer ?? ""
         switch ex.type {
-        case .grammarTip:
+        case .grammarTip, .learn:
             return CheckResult(correct: true, countsTowardScore: false)
 
         case .multipleChoice:

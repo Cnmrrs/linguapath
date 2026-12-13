@@ -3,9 +3,17 @@ import CryptoKit
 
 // MARK: - Kullanıcı profili
 
+/// Öğrenilen dillerden biri ve o dildeki seviye
+struct LanguageEntry: Codable, Equatable, Hashable, Identifiable {
+    var code: TargetLanguage
+    var level: ProficiencyLevel
+    var id: String { code.rawValue }
+}
+
 struct UserProfile: Codable, Equatable {
     var name: String = ""
     var appLanguage: AppLanguage
+    /// Aktif dil
     var target: TargetLanguage
     var goal: LearningGoal
     var goalDetails: String = ""
@@ -16,6 +24,20 @@ struct UserProfile: Codable, Equatable {
     var reminderMinute: Int = 0
     var aiProvider: AIProviderKind = .claude
     var aiModel: String = AIProviderKind.claude.defaultModel
+    /// Öğrenilen tüm diller (aktif dil dahil)
+    var languages: [LanguageEntry] = []
+    /// Kiril alfabesi için Latin harfleriyle gösterim
+    var translit: TranslitMode = .both
+
+    /// Latin harfleri bu dil için açık mı?
+    var latinOn: Bool { target.usesCyrillic && translit != .off }
+
+    /// `languages` boşsa aktif dili ekler, aktif dilin seviyesini eşitler
+    mutating func normalizeLanguages() {
+        if languages.isEmpty { languages = [LanguageEntry(code: target, level: level)] }
+        if let i = languages.firstIndex(where: { $0.code == target }) { languages[i].level = level }
+        else { languages.insert(LanguageEntry(code: target, level: level), at: 0) }
+    }
 }
 
 // MARK: - Çalışma planı
@@ -119,7 +141,7 @@ struct LessonDTO: Decodable {
 // MARK: - Ders içeriği
 
 enum ExerciseKind: String, Codable, CaseIterable {
-    case grammarTip, multipleChoice, translate, fillBlank, reorder, reading, listening, speaking, writing
+    case learn, grammarTip, multipleChoice, translate, fillBlank, reorder, reading, listening, speaking, writing
 
     /// "multiple_choice", "Multiple Choice" gibi varyasyonları da tanı
     static func parse(_ raw: String) -> ExerciseKind? {
@@ -152,9 +174,29 @@ struct Exercise: Decodable, Identifiable {
     var passage: String?
     var questions: [ReadingQuestion]?
     var explanation: String?
+    // "learn" (öğretici kart)
+    var word: String?
+    var meaning: String?
+    var example: String?
+    var exampleMeaning: String?
+    var note: String?
+
+    /// Öğretici kart mı (kontrol edilmez, puanlanmaz)?
+    var isTeaching: Bool { type == .learn || type == .grammarTip }
 
     private enum CodingKeys: String, CodingKey {
         case type, instruction, prompt, options, answer, acceptableAnswers, words, passage, questions, explanation
+        case word, meaning, example, exampleMeaning, note
+    }
+
+    /// Yapay zekâ "learn" kartı üretmediğinde kelime listesinden öğretici kart
+    init(learn v: VocabItem) {
+        type = .learn
+        instruction = ""
+        prompt = ""
+        word = v.word
+        meaning = v.meaning
+        example = v.example
     }
 
     init(from decoder: Decoder) throws {
@@ -173,6 +215,11 @@ struct Exercise: Decodable, Identifiable {
         passage = try c.decodeIfPresent(String.self, forKey: .passage)
         questions = try c.decodeIfPresent([ReadingQuestion].self, forKey: .questions)
         explanation = try c.decodeIfPresent(String.self, forKey: .explanation)
+        word = try? c.decodeIfPresent(String.self, forKey: .word)
+        meaning = try? c.decodeIfPresent(String.self, forKey: .meaning)
+        example = try? c.decodeIfPresent(String.self, forKey: .example)
+        exampleMeaning = try? c.decodeIfPresent(String.self, forKey: .exampleMeaning)
+        note = try? c.decodeIfPresent(String.self, forKey: .note)
     }
 
     /// Hata tekrarı için kısa özet (İngilizce/hedef dil karışık olabilir; yalnızca yapay zekâya gider)
@@ -184,6 +231,7 @@ struct Exercise: Decodable, Identifiable {
     /// Bu egzersiz geçerli mi (gerekli alanlar dolu mu)?
     var isValid: Bool {
         switch type {
+        case .learn: return !(word ?? "").isEmpty && !(meaning ?? "").isEmpty
         case .grammarTip: return !prompt.isEmpty
         case .multipleChoice: return (options?.count ?? 0) >= 2 && answer != nil
         case .fillBlank, .translate, .listening, .speaking: return answer != nil && !prompt.isEmpty
@@ -215,6 +263,10 @@ struct LessonContent: Decodable {
         vocabulary = (try? c.decodeIfPresent([VocabItem].self, forKey: .vocabulary)) ?? []
         let raw = try c.decodeIfPresent([FailableDecodable<Exercise>].self, forKey: .exercises) ?? []
         exercises = raw.compactMap { $0.value }.filter { $0.isValid }
+        // Önce öğret, sonra sor: model öğretici kart üretmediyse kelimeleri başa koy
+        if !exercises.isEmpty, !exercises.contains(where: { $0.type == .learn }), !vocabulary.isEmpty {
+            exercises.insert(contentsOf: vocabulary.map { Exercise(learn: $0) }, at: 0)
+        }
     }
 }
 
@@ -349,7 +401,10 @@ extension UserProfile {
                   reminderHour: c.value(.reminderHour, 19),
                   reminderMinute: c.value(.reminderMinute, 0),
                   aiProvider: c.value(.aiProvider, AIProviderKind.claude),
-                  aiModel: c.value(.aiModel, AIProviderKind.claude.defaultModel))
+                  aiModel: c.value(.aiModel, AIProviderKind.claude.defaultModel),
+                  languages: ((try? c.decodeIfPresent([FailableDecodable<LanguageEntry>].self, forKey: .languages)) ?? nil)?.compactMap { $0.value } ?? [],
+                  translit: c.value(.translit, TranslitMode.both))
+        normalizeLanguages()
     }
 }
 

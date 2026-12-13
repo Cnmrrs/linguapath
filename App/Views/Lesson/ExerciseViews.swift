@@ -8,7 +8,7 @@ struct ExerciseContainer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if exercise.type != .grammarTip {
+            if !exercise.isTeaching {
                 // Stitch › Lesson: küçük tür karesi + yönerge; asıl soru alttaki kartta büyük yazılır
                 HStack(spacing: 10) {
                     Image(systemName: icon)
@@ -26,6 +26,8 @@ struct ExerciseContainer: View {
             }
 
             switch exercise.type {
+            case .learn:
+                LearnCardView(exercise: exercise, target: target)
             case .grammarTip:
                 GrammarTipView(exercise: exercise, target: target)
             case .multipleChoice:
@@ -35,19 +37,23 @@ struct ExerciseContainer: View {
                     ChoiceExerciseView(prompt: exercise.prompt, options: options, target: target, response: $response, locked: locked, fillBlank: true)
                 } else {
                     TextAnswerView(prompt: exercise.prompt, target: target, placeholder: T("Boşluğu doldur", "Fill in the blank"), response: $response, locked: locked)
+                    LatinInputHint(target: target)
                 }
             case .translate:
                 TextAnswerView(prompt: exercise.prompt, target: target, placeholder: T("Çevirini yaz", "Type your translation"), response: $response, locked: locked)
+                LatinInputHint(target: target)
             case .reorder:
                 ReorderExerciseView(prompt: exercise.prompt, words: exercise.words ?? [], response: $response, locked: locked)
             case .reading:
                 ReadingExerciseView(passage: exercise.passage ?? "", questions: exercise.questions ?? [], target: target, response: $response, locked: locked)
             case .listening:
                 ListeningExerciseView(sentence: exercise.prompt, target: target, response: $response, locked: locked)
+                LatinInputHint(target: target)
             case .speaking:
                 SpeakingExerciseView(prompt: exercise.prompt, target: target, response: $response, locked: locked)
             case .writing:
                 WritingExerciseView(prompt: exercise.prompt, response: $response, locked: locked)
+                LatinInputHint(target: target)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -55,6 +61,7 @@ struct ExerciseContainer: View {
 
     private var icon: String {
         switch exercise.type {
+        case .learn: return "sparkles"
         case .grammarTip: return "lightbulb.fill"
         case .multipleChoice: return "list.bullet"
         case .translate: return "character.bubble.fill"
@@ -69,6 +76,7 @@ struct ExerciseContainer: View {
 
     private var kindTitle: String {
         switch exercise.type {
+        case .learn: return T("YENİ KELİME", "NEW WORD")
         case .grammarTip: return T("GRAMER İPUCU", "GRAMMAR TIP")
         case .multipleChoice: return T("ÇOKTAN SEÇMELİ", "MULTIPLE CHOICE")
         case .translate: return T("ÇEVİRİ", "TRANSLATE")
@@ -87,22 +95,23 @@ struct ExerciseContainer: View {
 struct GrammarTipView: View {
     let exercise: Exercise
     let target: TargetLanguage
+    @Environment(\.translitMode) private var mode
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Image(systemName: "lightbulb.max.fill").font(.title2).foregroundStyle(Color.gold)
-                Text(exercise.instruction.isEmpty ? T("Gramer ipucu", "Grammar tip") : exercise.instruction)
+                Text(exercise.instruction.isEmpty ? T("Gramer ipucu", "Grammar tip") : Translit.inline(exercise.instruction, mode))
                     .font(.title2.weight(.bold))
             }
-            Text(exercise.prompt.replacingOccurrences(of: "\\n", with: "\n"))
+            Text(Translit.inline(exercise.prompt.replacingOccurrences(of: "\\n", with: "\n"), mode))
                 .font(.body)
                 .lineSpacing(4)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
                 .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
             if let e = exercise.explanation, !e.isEmpty {
-                Text(e).font(.callout).foregroundStyle(.secondary)
+                Text(Translit.inline(e, mode)).font(.callout).foregroundStyle(.secondary)
             }
         }
     }
@@ -116,16 +125,27 @@ struct PromptCard: View {
     var speakable = true
     /// Boşluk doldurmada seçilen kelime; boşluk vurgu renginde altı çizili gösterilir
     var blank: String? = nil
+    @Environment(\.translitMode) private var mode
 
     private var content: Text {
-        guard let blank, let r = text.range(of: "___") else { return Text(text) }
-        let word = blank.isEmpty ? "\u{2003}\u{2003}" : blank
-        return Text(text[..<r.lowerBound]) + Text(word).foregroundColor(.brand).underline(true, color: .brand) + Text(text[r.upperBound...])
+        let shown = Translit.display(text, mode)
+        guard let blank, let r = shown.range(of: "___") else { return Text(shown) }
+        let word = blank.isEmpty ? "\u{2003}\u{2003}" : Translit.display(blank, mode)
+        return Text(shown[..<r.lowerBound]) + Text(word).foregroundColor(.brand).underline(true, color: .brand) + Text(shown[r.upperBound...])
+    }
+
+    /// `both` modunda Latin okunuş (boşluk doldurulmuşsa seçilen kelimeyle)
+    private var latinLine: String? {
+        let full = blank.map { text.replacingOccurrences(of: "___", with: $0.isEmpty ? "…" : $0) } ?? text
+        return mode == .both && Translit.hasCyrillic(full) ? Translit.latin(full) : nil
     }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            content.font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 6) {
+                content.font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
+                if let latinLine { Text(latinLine).font(.body.weight(.medium)).foregroundStyle(.secondary) }
+            }
             Spacer(minLength: 0)
             if speakable { SpeakButton(text: text.replacingOccurrences(of: "___", with: "…"), language: target, size: 16) }
         }
@@ -160,8 +180,7 @@ struct ChoiceExerciseView: View {
                     response = .choice(option)
                 } content: {
                     HStack(spacing: 12) {
-                        Text(option)
-                            .font(selected == option ? .headline : .body)
+                        TLText(text: option, font: selected == option ? .headline : .body, subFont: .caption)
                             .foregroundStyle(selected == option ? Color.brand : Color.primary)
                         Spacer()
                         RadioMark(on: selected == option)
@@ -215,7 +234,7 @@ struct ReorderExerciseView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text(prompt).font(.title3.weight(.medium)).card()
+            TLText(text: prompt, font: .title3.weight(.medium)).frame(maxWidth: .infinity, alignment: .leading).card()
 
             FlowLayout(spacing: 8) {
                 ForEach(picked, id: \.self) { i in
@@ -255,10 +274,10 @@ struct ReorderExerciseView: View {
 
     private func chip(_ text: String, filled: Bool, ghost: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(text)
-                .font(.body)
-                .padding(.horizontal, 16).frame(minHeight: 44)
+            TLText(text: text, font: .body, subFont: .caption2, alignment: .center)
+                .padding(.horizontal, 16).padding(.vertical, 4).frame(minHeight: 44)
                 .foregroundStyle(ghost ? .clear : .primary)
+                .opacity(ghost ? 0 : 1)
                 .background(ghost ? Color.fill2 : Color.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .shadow(color: .black.opacity(ghost ? 0 : 0.08), radius: 0, y: 1)
         }
@@ -318,7 +337,7 @@ struct ReadingExerciseView: View {
                     SpeakButton(text: passage, language: target, slow: true, size: 14)
                     Spacer()
                 }
-                Text(passage).font(.body).lineSpacing(5)
+                TLText(text: passage, font: .body, subFont: .callout.italic()).lineSpacing(5)
             }
             .card()
 
@@ -331,7 +350,7 @@ struct ReadingExerciseView: View {
                             answers[qi] = option
                             update()
                         } content: {
-                            Text(option).font(.subheadline)
+                            TLText(text: option, font: .subheadline, subFont: .caption)
                         }
                         .disabled(locked)
                     }

@@ -36,6 +36,9 @@ final class AIService {
             "- Skills they want to focus on: \(p.skills.map(\.rawValue).joined(separator: ", ")).",
             "- Daily study time: \(p.dailyMinutes) minutes."
         ]
+        if p.latinOn {
+            lines.append("- The learner is still learning the Cyrillic alphabet. They may type \(p.target.englishName) in Latin transliteration (e.g. \"privet\" for \"привет\"); treat correctly transliterated answers exactly like answers in Cyrillic. The app shows transliteration itself, so write \(p.target.englishName) content in its normal script.")
+        }
         if !p.goalDetails.trimmingCharacters(in: .whitespaces).isEmpty {
             lines.append("- Their goal in their own words: \"\(p.goalDetails)\"")
         }
@@ -55,6 +58,9 @@ final class AIService {
     func generatePlan(for p: UserProfile) async throws -> StudyPlan {
         let ui = p.appLanguage.englishName
         let system = "You are a world-class language curriculum designer and an encouraging personal coach. You design highly personalized, goal-driven study plans. You always answer with strict JSON."
+        let alphabetRule = p.target.usesCyrillic && p.level == .beginner
+            ? "\n- The target language uses the Cyrillic alphabet and the learner cannot read it yet: unit 1 MUST teach the alphabet step by step (5 \"reading\" lessons, a few letters each, with simple words made only from letters already taught). Its \"topic\" must list the exact letters."
+            : ""
         let user = """
         \(profileContext(p))
 
@@ -67,6 +73,7 @@ final class AIService {
         - "topic": a precise English description of the lesson content (vocabulary themes, grammar points, situations) for a lesson generator.
         - "summary": 2-3 warm, motivating sentences explaining why this plan fits their goal.
         - "weeklyFocus": 3-4 concrete things they will be able to do after the first weeks.
+        - Teach progressively: lesson 1 assumes ONLY what the level says. A0 means the learner knows nothing — start with greetings, sounds and the most basic words, and introduce only a few new things per lesson.\(alphabetRule)
 
         JSON schema:
         \(planSchema)
@@ -116,7 +123,24 @@ final class AIService {
     func generateLesson(spec: LessonSpec, profile p: UserProfile, mistakes: [String]) async throws -> LessonContent {
         let ui = p.appLanguage.englishName
         let tl = p.target.englishName
-        let count = min(14, max(6, Int(Double(spec.estimatedMinutes) * 0.8)))
+        let beginner = p.level == .beginner || p.level == .a1
+        let count = min(16, max(8, Int(Double(spec.estimatedMinutes) * (beginner ? 1.1 : 0.8))))
+        let alphabet = p.target.usesCyrillic && "\(spec.topic) \(spec.title)".range(of: "alphabet|letter", options: [.regularExpression, .caseInsensitive]) != nil
+        let notTaughtTail = beginner ? "" : " or that a learner at this level would not already know"
+        let functionWords = beginner ? " (plus the very simplest function words, which must also be taught first)" : ""
+        let ratioRule = beginner
+            ? "At least 40% of the items are \"learn\"/\"grammarTip\". Keep sentences very short (2-5 words). The first item is always a \"learn\" item."
+            : "Introduce new vocabulary with 3-5 \"learn\" items before using it."
+        let alphabetLesson = alphabet
+            ? "\n- ALPHABET LESSON: \"learn\" items teach single letters. \"word\" = the letter in upper and lower case (e.g. \"Д д\"), \"meaning\" = how it sounds explained for a \(ui) speaker, \"example\" = a short word using only letters taught so far, \"exampleMeaning\" its meaning. Exercises: recognise the letter's sound, read short words (multipleChoice with the word's meaning), listening (type the short word you hear)."
+            : ""
+        let pedagogy = """
+        PEDAGOGY — THE MOST IMPORTANT RULE: this is a lesson that TEACHES, not a test. Teach first, then practise.
+        - Every new word, phrase or letter must be introduced in a "learn" item (and every new structure in a "grammarTip") BEFORE any exercise asks about it. Never test something that was not taught in this lesson\(notTaughtTail).
+        - Work in small cycles: teach 2-3 items → recognise them (multipleChoice: \(tl) → meaning in \(ui)) → recall (meaning → \(tl), fillBlank) → produce (reorder, translate, speaking). Practice sentences use only words taught so far\(functionWords).
+        - \(ratioRule)
+        - Every "explanation" briefly says WHY the answer is right, so the learner learns from mistakes.\(alphabetLesson)
+        """
         let reviewNote = mistakes.isEmpty || spec.isAdHoc ? "" : "\nAlso weave in 1-2 items that recycle these recent mistakes:\n" + mistakes.prefix(6).joined(separator: "\n")
 
         let system = "You are an expert \(tl) teacher who creates engaging, accurate, level-appropriate interactive lessons for a language-learning app. Content must be natural, correct \(tl). You always answer with strict JSON."
@@ -131,6 +155,8 @@ final class AIService {
         - Length: about \(spec.estimatedMinutes) minutes → exactly \(count) exercises.
         - Exercise mix: \(exerciseMix(for: spec.skill))\(reviewNote)
 
+        \(pedagogy)
+
         LANGUAGE RULES: "instruction", "explanation", "intro", "meaning" and grammar explanations in \(ui). Practice content in \(tl). Difficulty strictly at \(p.level.cefr). Make the situations relevant to the learner's goal.
 
         Return JSON:
@@ -141,6 +167,7 @@ final class AIService {
         }
 
         Exercise object types (field "type"):
+        - "learn": {"type","word": the new \(tl) word/phrase,"meaning": \(ui) meaning,"example": short \(tl) example sentence using it,"exampleMeaning": \(ui) translation of the example,"note": optional 1-sentence pronunciation or usage tip in \(ui)}
         - "grammarTip": {"type","instruction": short title,"prompt": clear explanation in \(ui) with 2-3 \(tl) examples, use \\n for new lines}
         - "multipleChoice": {"type","instruction","prompt","options":[4 strings],"answer": exactly one of the options,"explanation"}
         - "translate": {"type","instruction","prompt": sentence to translate,"answer": best translation,"acceptableAnswers":[other correct translations],"explanation"}
@@ -174,9 +201,10 @@ final class AIService {
             rubric = "Evaluate the learner's \(tl) writing for the task at level \(p.level.cefr). score 0-100 (task completion, grammar, vocabulary). correct=true if score >= 60. In 'corrected' give the fully corrected version of THEIR text. In 'feedback' give 2-4 short, encouraging, concrete tips."
         }
         let system = "You are a kind but precise \(tl) teacher grading answers in a language-learning app. Answer with strict JSON."
+        let latin = p.latinOn ? "\nThe learner may write \(tl) in Latin transliteration instead of the Cyrillic alphabet. Accept it fully: never mark an answer wrong only because of the script." : ""
         let user = """
         Learner level: \(p.level.cefr). Interface language: \(ui).
-        \(rubric)
+        \(rubric)\(latin)
 
         Task: \(task)
         Reference / expected answer: \(reference ?? "-")
@@ -232,7 +260,22 @@ enum PlanFactory {
         let skills = p.skills.isEmpty ? Skill.allCases : p.skills
         var units: [PlanUnit] = []
         var skillIndex = 0
-        for u in 0..<4 {
+        // Kiril alfabesi + sıfırdan: önce alfabe ünitesi (web ile aynı)
+        if p.target.usesCyrillic && p.level == .beginner {
+            let parts: [(String, String, String)] = [
+                ("Tanıdık harfler: А К М О Т", "Familiar letters: А К М О Т", "Cyrillic letters that look and sound like Latin ones: А, К, М, О, Т, Е; first words like кот, мама, там"),
+                ("Yanıltıcı harfler: В Н Р С У Х", "False friends: В Н Р С У Х", "Cyrillic letters that look Latin but sound different: В, Н, Р, С, У, Х; words like нос, рот, сок"),
+                ("Yeni şekiller: Б Г Д Л П И", "New shapes: Б Г Д Л П И", "New Cyrillic letters: Б, Г, Д, Л, П, И, З, Ф; words like дом, да, привет"),
+                ("Özel sesler: Ж Ш Щ Ч Ц Ы", "Special sounds: Ж Ш Щ Ч Ц Ы", "Cyrillic letters for special sounds: Ж, Ш, Щ, Ч, Ц, Ы, Й; words like чай, школа, жить"),
+                ("Ё Ю Я Э ve yumuşak işaret", "Ё Ю Я Э and the soft sign", "Cyrillic vowels Ё, Ю, Я, Э and the signs Ь, Ъ; words like я, люблю, это; reading first simple sentences")
+            ]
+            units.append(PlanUnit(
+                title: T("Alfabe", "The Alphabet"),
+                description: T("Kiril harflerini adım adım öğren", "Learn the Cyrillic letters step by step"),
+                lessons: parts.map { LessonSpec(title: T($0.0, $0.1), skill: .reading, topic: $0.2, objectives: [], estimatedMinutes: p.dailyMinutes) }
+            ))
+        }
+        for u in units.count..<4 {
             var lessons: [LessonSpec] = []
             for l in 0..<5 {
                 let topic = topics[(u * 5 + l) % topics.count]

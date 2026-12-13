@@ -10,13 +10,23 @@ struct SettingsView: View {
             Form {
                 AccountSection()
                 if let profile = app.profile {
-                    Section(T("Öğrenme", "Learning")) {
+                    Section {
+                        NavigationLink {
+                            LanguagesView()
+                        } label: {
+                            LabeledContent(T("Dillerim", "My Languages"), value: profile.languages.map(\.code.flag).joined(separator: " "))
+                        }
                         NavigationLink {
                             EditLearningView(profile: profile)
                         } label: {
-                            LabeledContent(T("Dil ve amaç", "Language & goal"), value: "\(profile.target.flag) \(profile.goal.title)")
+                            LabeledContent(T("Seviye ve amaç", "Level & goal"), value: "\(profile.level.cefr) · \(profile.goal.title)")
                         }
-                        LabeledContent(T("Seviye", "Level"), value: profile.level.cefr)
+                        if profile.languages.contains(where: { $0.code.usesCyrillic }) {
+                            Picker(T("Latin harfleri", "Latin letters"), selection: Binding(
+                                get: { profile.translit }, set: { app.setTranslit($0) })) {
+                                ForEach(TranslitMode.allCases) { Text($0.title).tag($0) }
+                            }
+                        }
                         LabeledContent(T("Günlük hedef", "Daily goal"), value: T("\(profile.dailyMinutes) dk", "\(profile.dailyMinutes) min"))
                         Button {
                             Task { await app.regeneratePlan(replaceOnFailure: false) }
@@ -27,6 +37,12 @@ struct SettingsView: View {
                             }
                         }
                         .disabled(app.isRegeneratingPlan)
+                    } header: {
+                        Text(T("Öğrenme", "Learning"))
+                    } footer: {
+                        if profile.languages.contains(where: { $0.code.usesCyrillic }) {
+                            Text(T("Kiril alfabesini öğrenene kadar Rusça kelimeleri Latin harfleriyle de gör ve öyle yaz.", "See Russian words in Latin letters too, and type them that way, until you learn Cyrillic."))
+                        }
                     }
 
                     Section {
@@ -73,13 +89,15 @@ struct SettingsView: View {
                             set: { newLang in
                                 var p = profile
                                 p.appLanguage = newLang
-                                if p.target.rawValue == newLang.rawValue {
-                                    // Arayüz dili öğrenilen dille aynı olamaz
-                                    p.target = newLang.learnableLanguages[0]
-                                }
-                                let targetChanged = p.target != profile.target
                                 app.updateProfile(p)
-                                if targetChanged { Task { await app.regeneratePlan(replaceOnFailure: true) } }
+                                if p.target.rawValue == newLang.rawValue {
+                                    // Arayüz dili öğrenilen dille aynı olamaz: başka bir dile geç
+                                    let next = p.languages.map(\.code).first { $0.rawValue != newLang.rawValue } ?? newLang.learnableLanguages[0]
+                                    Task {
+                                        await app.switchLanguage(to: next)
+                                        app.removeLanguage(p.target)
+                                    }
+                                }
                             })) {
                             ForEach(AppLanguage.allCases) { Text("\($0.flag) \($0.nativeName)").tag($0) }
                         }
@@ -122,10 +140,8 @@ struct EditLearningView: View {
 
     var body: some View {
         Form {
-            Section(T("Öğrenilen dil", "Learning")) {
-                Picker(T("Dil", "Language"), selection: $profile.target) {
-                    ForEach(profile.appLanguage.learnableLanguages) { Text("\($0.flag) \($0.localizedName)").tag($0) }
-                }
+            Section(T("Aktif dil", "Active language")) {
+                LabeledContent(T("Dil", "Language"), value: "\(profile.target.flag) \(profile.target.localizedName)")
                 Picker(T("Seviye", "Level"), selection: $profile.level) {
                     ForEach(ProficiencyLevel.allCases) { Text("\($0.cefr) · \($0.title)").tag($0) }
                 }
@@ -160,18 +176,102 @@ struct EditLearningView: View {
                 Button {
                     let old = app.profile
                     app.updateProfile(profile)
-                    let needsPlan = old?.target != profile.target || old?.goal != profile.goal || old?.skills != profile.skills
+                    let needsPlan = old?.goal != profile.goal || old?.skills != profile.skills
                         || old?.level != profile.level || old?.goalDetails != profile.goalDetails
-                    if needsPlan { Task { await app.regeneratePlan(replaceOnFailure: old?.target != profile.target) } }
+                    if needsPlan { Task { await app.regeneratePlan(replaceOnFailure: false) } }
                     dismiss()
                 } label: {
                     Text(T("Kaydet ve planımı güncelle", "Save and update my plan")).frame(maxWidth: .infinity).bold()
                 }
             } footer: {
-                Text(T("Dil, amaç, seviye veya beceriler değişirse yapay zekâ sana yeni bir plan hazırlar.", "If language, goal, level or skills change, the AI builds you a new plan."))
+                Text(T("Amaç, seviye veya beceriler değişirse yapay zekâ sana yeni bir plan hazırlar.", "If goal, level or skills change, the AI builds you a new plan."))
             }
         }
-        .navigationTitle(T("Dil ve amaç", "Language & goal"))
+        .navigationTitle(T("Seviye ve amaç", "Level & goal"))
+    }
+}
+
+// MARK: - Dillerim (birden fazla dil)
+
+struct LanguagesView: View {
+    @Environment(AppState.self) private var app
+    @State private var adding: TargetLanguage?
+    @State private var level: ProficiencyLevel = .beginner
+
+    var body: some View {
+        if let profile = app.profile {
+            let available = profile.appLanguage.learnableLanguages.filter { c in !profile.languages.contains { $0.code == c } }
+            Form {
+                Section {
+                    ForEach(profile.languages) { entry in
+                        Button {
+                            Task { await app.switchLanguage(to: entry.code) }
+                        } label: {
+                            HStack(spacing: 12) {
+                                Text(entry.code.flag).font(.title2)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(entry.code.localizedName).font(.body.weight(entry.code == profile.target ? .semibold : .regular))
+                                        .foregroundStyle(entry.code == profile.target ? Color.brand : .primary)
+                                    Text("\(entry.level.cefr) · \(entry.level.title)").font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if entry.code == profile.target {
+                                    Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Color.brand)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(entry.code == profile.target ? .isSelected : [])
+                        .deleteDisabled(entry.code == profile.target)
+                    }
+                    .onDelete { offsets in
+                        for i in offsets { app.removeLanguage(profile.languages[i].code) }
+                    }
+                } footer: {
+                    Text(T("Bir dile dokunarak ona geç. Her dilin kendi planı ve seviyesi var; seri ve XP ortaktır. Kaldırmak için sola kaydır.",
+                           "Tap a language to switch to it. Each language has its own plan and level; streak and XP are shared. Swipe left to remove."))
+                }
+
+                if !available.isEmpty {
+                    Section(T("Dil ekle", "Add a language")) {
+                        ForEach(available) { code in
+                            Button {
+                                adding = adding == code ? nil : code
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Text(code.flag).font(.title2)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(code.localizedName)
+                                        Text(code.nativeName).font(.subheadline).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: adding == code ? "checkmark" : "plus")
+                                        .foregroundStyle(adding == code ? Color.brand : .secondary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    if let adding {
+                        Section {
+                            Picker(T("\(adding.localizedName) seviyen", "Your \(adding.localizedName) level"), selection: $level) {
+                                ForEach(ProficiencyLevel.allCases) { Text("\($0.cefr) · \($0.title)").tag($0) }
+                            }
+                            Button {
+                                let code = adding
+                                self.adding = nil
+                                Task { await app.addLanguage(code, level: level) }
+                            } label: {
+                                Text(T("\(adding.localizedName) ekle ve başla", "Add \(adding.localizedName) and start")).frame(maxWidth: .infinity).bold()
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(T("Dillerim", "My Languages"))
+        }
     }
 }
 

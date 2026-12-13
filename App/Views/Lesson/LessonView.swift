@@ -23,6 +23,7 @@ struct LessonView: View {
             }
         }
         .background(Color.groupedBackground.ignoresSafeArea())
+        .environment(\.translitMode, app.profile?.effectiveTranslit ?? .off)
         .task { if vm.content == nil { await vm.load(app: app) } }
         .interactiveDismissDisabled()
     }
@@ -73,10 +74,10 @@ struct LessonView: View {
                             HStack(spacing: 12) {
                                 SpeakButton(text: item.word, language: target, size: 16)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.word).font(.headline)
+                                    TLText(text: item.word, font: .headline, subFont: .subheadline)
                                     Text(item.meaning).font(.subheadline).foregroundStyle(.secondary)
                                     if let ex = item.example, !ex.isEmpty {
-                                        Text(ex).font(.caption).italic().foregroundStyle(.secondary)
+                                        TLText(text: ex, font: .caption.italic(), subFont: .caption2).foregroundStyle(.secondary)
                                     }
                                 }
                                 Spacer()
@@ -84,7 +85,9 @@ struct LessonView: View {
                             .card(padding: 12)
                         }
                     }
-                    Label(T("\(vm.exercises.count) alıştırma · ~\(vm.spec.estimatedMinutes) dk", "\(vm.exercises.count) exercises · ~\(vm.spec.estimatedMinutes) min"), systemImage: "list.bullet.rectangle")
+                    let teaching = vm.exercises.filter(\.isTeaching).count
+                    Label(T("\(teaching) öğretici kart · \(vm.exercises.count - teaching) alıştırma · ~\(vm.spec.estimatedMinutes) dk",
+                            "\(teaching) teaching cards · \(vm.exercises.count - teaching) exercises · ~\(vm.spec.estimatedMinutes) min"), systemImage: "list.bullet.rectangle")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 20)
@@ -161,7 +164,7 @@ struct LessonView: View {
                 if vm.checkState == .checking {
                     ProgressView().tint(.white)
                 } else {
-                    Text(vm.current?.type == .grammarTip ? T("Anladım", "Got It") : T("Kontrol et", "Check"))
+                    Text(vm.current?.type == .grammarTip ? T("Anladım", "Got It") : vm.current?.type == .learn ? T("Öğrendim", "Got It") : T("Kontrol et", "Check"))
                 }
             }
             .buttonStyle(GlassProminentButtonStyle())
@@ -182,6 +185,7 @@ struct FeedbackPanel: View {
     let result: CheckResult
     let target: TargetLanguage
     var onContinue: () -> Void
+    @Environment(\.translitMode) private var translitMode
 
     private var color: Color { result.correct ? .success : .danger }
     private var fill: Color { result.correct ? .successFill : .dangerFill }
@@ -209,7 +213,7 @@ struct FeedbackPanel: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(T("Doğru cevap", "Correct answer")).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                             HStack(alignment: .top) {
-                                Text(answer).font(.body.weight(.semibold))
+                                TLText(text: answer, font: .body.weight(.semibold), subFont: .subheadline)
                                 Spacer()
                                 SpeakButton(text: answer, language: target, size: 12)
                             }
@@ -218,11 +222,11 @@ struct FeedbackPanel: View {
                     if let corrected = result.corrected, !corrected.isEmpty {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(T("Düzeltilmiş hali", "Corrected version")).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                            Text(corrected).font(.body)
+                            TLText(text: corrected, font: .body, subFont: .subheadline)
                         }
                     }
                     if let feedback = result.feedback, !feedback.isEmpty {
-                        Text(feedback).font(.subheadline).foregroundStyle(.secondary)
+                        Text(Translit.inline(feedback, translitMode)).font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

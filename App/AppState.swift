@@ -19,6 +19,8 @@ final class AppState {
 
     var profile: UserProfile?
     var plan: StudyPlan?
+    /// Aktif olmayan dillerin planları (dil kodu → plan). Web ile aynı "plans" alanı.
+    var plans: [String: StudyPlan] = [:]
     var progress = LearningProgress()
 
     var selectedTab: Tab = .home
@@ -43,6 +45,7 @@ final class AppState {
     private struct SaveData: Codable {
         var profile: UserProfile?
         var plan: StudyPlan?
+        var plans: [String: StudyPlan]?
         var progress: LearningProgress
         var rev: Double?
         var owner: String?
@@ -60,6 +63,7 @@ final class AppState {
               let saved = try? JSONDecoder().decode(SaveData.self, from: data) else { return }
         profile = saved.profile
         plan = saved.plan
+        plans = saved.plans ?? [:]
         progress = saved.progress
         rev = saved.rev ?? 0
         owner = saved.owner
@@ -67,7 +71,7 @@ final class AppState {
     }
 
     private func persistLocal() {
-        let data = SaveData(profile: profile, plan: plan, progress: progress, rev: rev, owner: owner, ownerGuest: ownerGuest)
+        let data = SaveData(profile: profile, plan: plan, plans: plans, progress: progress, rev: rev, owner: owner, ownerGuest: ownerGuest)
         if let encoded = try? JSONEncoder().encode(data) {
             try? encoded.write(to: fileURL, options: .atomic)
         }
@@ -130,6 +134,7 @@ final class AppState {
         guard let newProfile = decode(UserProfile.self, remote["profile"]) else { return }
         profile = newProfile
         plan = decode(StudyPlan.self, remote["plan"])
+        plans = decode([String: StudyPlan].self, remote["plans"]) ?? [:]
         let remoteProgress = remote["progress"] as? [String: Any] ?? [:]
         progress = decode(LearningProgress.self, remoteProgress) ?? LearningProgress()
         let known = Set((jsonObject(LearningProgress()) as? [String: Any] ?? [:]).keys).union(["lastGoalDay", "motivationDay", "motivationText"])
@@ -164,6 +169,7 @@ final class AppState {
         let data: [String: Any] = [
             "profile": jsonObject(profile),
             "plan": plan.map { jsonObject($0) } ?? NSNull(),
+            "plans": jsonObject(plans),
             "progress": progressDict,
             "rev": rev
         ]
@@ -275,15 +281,63 @@ final class AppState {
 
     func finishOnboarding(profile: UserProfile, plan: StudyPlan) {
         SharedStore.shared.appLanguage = profile.appLanguage
-        self.profile = profile
+        var p = profile
+        p.normalizeLanguages()
+        self.profile = p
         self.plan = plan
+        self.plans = [:]
         save()
         ScreenTimeManager.shared.reschedule()
     }
 
+    // MARK: - Çoklu dil
+
+    /// Aktif dili değiştirir: mevcut planı saklar, hedef dilin planını getirir (yoksa hazırlar).
+    func switchLanguage(to code: TargetLanguage) async {
+        guard var p = profile, code != p.target || plan == nil else { return }
+        p.normalizeLanguages()
+        if let plan, code != p.target { plans[p.target.rawValue] = plan }
+        let entry = p.languages.first { $0.code == code } ?? LanguageEntry(code: code, level: .beginner)
+        if !p.languages.contains(where: { $0.code == code }) { p.languages.append(entry) }
+        p.target = code
+        p.level = entry.level
+        profile = p
+        plan = plans.removeValue(forKey: code.rawValue)
+        progress.motivationDay = nil
+        save()
+        toast = T("\(code.flag) \(code.localizedName) aktif", "\(code.flag) \(code.localizedName) is active")
+        if plan == nil { await regeneratePlan(replaceOnFailure: true) }
+    }
+
+    func addLanguage(_ code: TargetLanguage, level: ProficiencyLevel) async {
+        guard var p = profile else { return }
+        if !p.languages.contains(where: { $0.code == code }) { p.languages.append(LanguageEntry(code: code, level: level)) }
+        profile = p
+        await switchLanguage(to: code)
+    }
+
+    func removeLanguage(_ code: TargetLanguage) {
+        guard var p = profile, code != p.target else { return }
+        p.languages.removeAll { $0.code == code }
+        plans.removeValue(forKey: code.rawValue)
+        profile = p
+        save()
+    }
+
+    func setTranslit(_ mode: TranslitMode) {
+        profile?.translit = mode
+        save()
+    }
+
     func updateProfile(_ newProfile: UserProfile) {
         SharedStore.shared.appLanguage = newProfile.appLanguage
-        profile = newProfile
+        var p = newProfile
+        p.normalizeLanguages()
+        // Arayüz dili öğrenilen dillerden biri olamaz
+        p.languages.removeAll { $0.code.rawValue == p.appLanguage.rawValue && $0.code != p.target }
+        for l in plans.keys where !p.languages.contains(where: { $0.code.rawValue == l }) { plans.removeValue(forKey: l) }
+        if profile?.goal != p.goal || profile?.skills != p.skills { plans = [:] } // diğer dillerin planları yeni amaçla yeniden hazırlanır
+        profile = p
         save()
     }
 
@@ -533,6 +587,7 @@ final class AppState {
         try? FileManager.default.removeItem(at: fileURL)
         profile = nil
         plan = nil
+        plans = [:]
         progress = LearningProgress()
         // Buluttaki eski veri geri gelmesin: sıfırlama, belgeden daha yeni sayılır.
         rev = (Date().timeIntervalSince1970 * 1000).rounded()
