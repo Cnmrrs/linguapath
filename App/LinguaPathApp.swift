@@ -86,10 +86,10 @@ struct MainTabView: View {
         @Bindable var app = app
         TabView(selection: $app.selectedTab) {
             HomeView()
-                .tabItem { Label(T("Öğren", "Learn"), systemImage: "book.fill") }
+                .tabItem { Label(T("Bugün", "Today"), systemImage: "house.fill") }
                 .tag(AppState.Tab.home)
             PracticeView()
-                .tabItem { Label(T("Pratik", "Practice"), systemImage: "bubble.left.fill") }
+                .tabItem { Label(T("Pratik", "Practice"), systemImage: "bubble.left.and.bubble.right.fill") }
                 .tag(AppState.Tab.practice)
             StatsView()
                 .tabItem { Label(T("İlerleme", "Progress"), systemImage: "chart.bar.fill") }

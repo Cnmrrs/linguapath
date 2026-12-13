@@ -9,13 +9,20 @@ struct ExerciseContainer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             if exercise.type != .grammarTip {
-                HStack(spacing: 6) {
+                // Stitch › Lesson: küçük tür karesi + yönerge; asıl soru alttaki kartta büyük yazılır
+                HStack(spacing: 10) {
                     Image(systemName: icon)
-                    Text(kindTitle)
+                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 28, height: 28)
+                        .background(Color.accentFill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(kindTitle).font(.caption2.weight(.semibold)).textCase(.uppercase)
+                        if !exercise.instruction.isEmpty { Text(exercise.instruction).font(.subheadline) }
+                    }
+                    .foregroundStyle(.secondary)
                 }
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.brand)
-                Text(exercise.instruction).font(.title2.weight(.bold))
+                .accessibilityElement(children: .combine)
             }
 
             switch exercise.type {
@@ -107,13 +114,22 @@ struct PromptCard: View {
     let text: String
     let target: TargetLanguage
     var speakable = true
+    /// Boşluk doldurmada seçilen kelime; boşluk vurgu renginde altı çizili gösterilir
+    var blank: String? = nil
+
+    private var content: Text {
+        guard let blank, let r = text.range(of: "___") else { return Text(text) }
+        let word = blank.isEmpty ? "\u{2003}\u{2003}" : blank
+        return Text(text[..<r.lowerBound]) + Text(word).foregroundColor(.brand).underline(true, color: .brand) + Text(text[r.upperBound...])
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            if speakable { SpeakButton(text: text.replacingOccurrences(of: "___", with: "…"), language: target, size: 16) }
-            Text(text).font(.title3.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+            content.font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
+            if speakable { SpeakButton(text: text.replacingOccurrences(of: "___", with: "…"), language: target, size: 16) }
         }
+        .padding(4)
         .card()
     }
 }
@@ -136,11 +152,7 @@ struct ChoiceExerciseView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if !prompt.isEmpty {
-                if fillBlank, let sel = selected {
-                    PromptCard(text: prompt.replacingOccurrences(of: "___", with: "【\(sel)】"), target: target, speakable: false)
-                } else {
-                    PromptCard(text: prompt, target: target, speakable: fillBlank)
-                }
+                PromptCard(text: prompt, target: target, speakable: !fillBlank || selected == nil, blank: fillBlank ? (selected ?? "") : nil)
             }
             ForEach(Array(options.enumerated()), id: \.offset) { index, option in
                 SelectableCard(selected: selected == option) {
@@ -148,13 +160,11 @@ struct ChoiceExerciseView: View {
                     response = .choice(option)
                 } content: {
                     HStack(spacing: 12) {
-                        Text("\(index + 1)")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(selected == option ? Color.white : Color.secondary)
-                            .frame(width: 28, height: 28)
-                            .background(selected == option ? Color.accentFill : Color.fill2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        Text(option).font(.body)
+                        Text(option)
+                            .font(selected == option ? .headline : .body)
+                            .foregroundStyle(selected == option ? Color.brand : Color.primary)
                         Spacer()
+                        RadioMark(on: selected == option)
                     }
                 }
                 .disabled(locked)

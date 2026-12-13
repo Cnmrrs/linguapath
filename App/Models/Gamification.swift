@@ -4,6 +4,8 @@ struct DayLog: Codable, Equatable {
     var xp = 0
     var seconds = 0
     var lessons = 0
+    /// Beceri başına süre (saniye); Bugün halkasının dilimleri. Web ile aynı "sk" alanı.
+    var sk: [String: Int] = [:]
 }
 
 struct LearningProgress: Codable, Equatable {
@@ -161,7 +163,7 @@ enum MotivationLibrary {
 extension DayLog {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(xp: c.value(.xp, 0), seconds: c.value(.seconds, 0), lessons: c.value(.lessons, 0))
+        self.init(xp: c.value(.xp, 0), seconds: c.value(.seconds, 0), lessons: c.value(.lessons, 0), sk: c.value(.sk, [String: Int]()))
     }
 }
 

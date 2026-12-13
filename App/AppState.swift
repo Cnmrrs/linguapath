@@ -244,6 +244,22 @@ final class AppState {
     }
 
     /// Son 7 günün XP'si (eskiden yeniye)
+    /// Son 7 günde beceri başına dakika (İlerleme › Beceriler)
+    var weekSkillMinutes: [Skill: Int] {
+        var out: [Skill: Int] = [:]
+        for back in 0..<7 {
+            let date = Calendar.current.date(byAdding: .day, value: -back, to: Date()) ?? Date()
+            for (k, v) in progress.days[SharedStore.dayKey(date)]?.sk ?? [:] { if let s = Skill(rawValue: k) { out[s, default: 0] += v } }
+        }
+        return out.mapValues { $0 / 60 }
+    }
+
+    /// Tamamlanan derslerdeki ortalama en iyi puan; ders yoksa nil
+    func accuracy(for skill: Skill) -> Int? {
+        let scores = allLessons.filter { $0.skill == skill }.compactMap(\.bestScore)
+        return scores.isEmpty ? nil : scores.reduce(0, +) / scores.count
+    }
+
     var lastSevenDays: [(label: String, xp: Int, minutes: Int, isToday: Bool)] {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: SharedStore.shared.appLanguage == .turkish ? "tr_TR" : "en_US")
@@ -333,7 +349,7 @@ final class AppState {
         progress.gems += gems
 
         let wasMet = goalMetToday
-        addActivity(xp: xp, seconds: seconds, lessons: 1)
+        addActivity(xp: xp, seconds: seconds, lessons: 1, skill: spec.skill)
         let unlocked = checkAchievements()
         save()
 
@@ -346,7 +362,7 @@ final class AppState {
         let xp = min(userMessages * 5, 60)
         progress.tutorMessages += userMessages
         let wasMet = goalMetToday
-        addActivity(xp: xp, seconds: min(seconds, 30 * 60), lessons: 0)
+        addActivity(xp: xp, seconds: min(seconds, 30 * 60), lessons: 0, skill: .speaking)
         let unlocked = checkAchievements()
         if !wasMet && goalMetToday { toast = T("🎉 Günlük hedef tamamlandı!", "🎉 Daily goal complete!") }
         else if let first = unlocked.first { toast = "🏆 \(first.title)" }
@@ -367,11 +383,12 @@ final class AppState {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    private func addActivity(xp: Int, seconds: Int, lessons: Int) {
+    private func addActivity(xp: Int, seconds: Int, lessons: Int, skill: Skill? = nil) {
         var day = today
         day.xp += xp
         day.seconds += seconds
         day.lessons += lessons
+        if let skill { day.sk[skill.rawValue, default: 0] += seconds }
         progress.days[todayKey] = day
         progress.totalXP += xp
         evaluateGoal()

@@ -6,7 +6,7 @@ struct ChatMessage: Identifiable, Equatable {
     var text: String
     var translation: String?
     var correction: String?
-    var showTranslation = false
+    var showTranslation = true
 }
 
 struct TutorChatView: View {
@@ -27,7 +27,7 @@ struct TutorChatView: View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 6) {
+                    LazyVStack(spacing: 12) {
                         scenarioHeader
                         ForEach($messages) { $message in
                             bubble($message)
@@ -47,7 +47,7 @@ struct TutorChatView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 12).padding(.vertical, 12)
+                    .padding(.horizontal, 16).padding(.vertical, 12)
                 }
                 .background(Color.groupedBackground)
                 .onChange(of: messages.count) { _, _ in
@@ -59,9 +59,19 @@ struct TutorChatView: View {
                 .floatingBottomBar { inputBar }
             }
         }
-        .navigationTitle("\(scenario.emoji) \(scenario.title)")
+        .navigationTitle(T("Eğitmen", "Tutor"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // Stitch › Tutor: ortada "Eğitmen · senaryo" başlık kapsülü
+            ToolbarItem(placement: .principal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(T("Eğitmen", "Tutor")).font(.headline)
+                    Text(scenario.title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .padding(.horizontal, 16).frame(minHeight: 44)
+                .liquidGlass(Capsule())
+                .accessibilityElement(children: .combine)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { autoSpeak.toggle() } label: {
                     Image(systemName: autoSpeak ? "speaker.wave.2.fill" : "speaker.slash.fill")
@@ -83,8 +93,7 @@ struct TutorChatView: View {
 
     private var scenarioHeader: some View {
         VStack(spacing: 6) {
-            Text(scenario.emoji).font(.system(size: 34))
-            Text(T("Çeviri için mesaja dokun · Hoparlörle dinle · Mikrofonla konuş", "Tap a message for translation · Listen · Speak with the mic"))
+            Text("\(startedAt.formatted(.dateTime.weekday(.wide).hour().minute())) · \(target.flag) \(target.localizedName)")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .padding(.bottom, 8)
@@ -96,19 +105,11 @@ struct TutorChatView: View {
         VStack(alignment: m.isUser ? .trailing : .leading, spacing: 4) {
             HStack(alignment: .bottom, spacing: 2) {
                 if m.isUser { Spacer(minLength: 40) }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(m.text).font(.body)
-                    if m.showTranslation, let t = m.translation {
-                        Divider()
-                        Text(t).font(.subheadline).foregroundStyle(m.isUser ? .white.opacity(0.85) : .secondary)
-                    }
-                }
-                .padding(.horizontal, 14).padding(.vertical, 9)
+                Text(m.text).font(.body)
+                .padding(.horizontal, 16).padding(.vertical, 12)
                 .foregroundStyle(m.isUser ? .white : .primary)
-                .background(m.isUser ? Color.accentFill : Color.card,
-                            in: UnevenRoundedRectangle(topLeadingRadius: 19, bottomLeadingRadius: m.isUser ? 19 : 6,
-                                                       bottomTrailingRadius: m.isUser ? 6 : 19, topTrailingRadius: 19, style: .continuous))
-                .accessibilityHint(T("Çeviriyi göstermek için dokun", "Tap to show translation"))
+                .background(m.isUser ? Color.accentFill : Color.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .accessibilityHint(m.isUser ? "" : T("Çeviriyi gizlemek veya göstermek için dokun", "Tap to hide or show the translation"))
                 .onTapGesture { message.wrappedValue.showTranslation.toggle() }
                 if !m.isUser {
                     Button { Speaker.shared.speak(m.text, language: target) } label: {
@@ -119,13 +120,20 @@ struct TutorChatView: View {
                     Spacer(minLength: 30)
                 }
             }
+            if !m.isUser, m.showTranslation, let t = m.translation, !t.isEmpty {
+                Text(t).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 8)
+            }
             if let correction = m.correction, !correction.isEmpty {
-                Label(correction, systemImage: "pencil")
-                    .font(.footnote)
-                    .foregroundStyle(Color.warning)
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(Color.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .frame(maxWidth: .infinity, alignment: m.isUser ? .trailing : .leading)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Circle().fill(Color.accentFill).frame(width: 8, height: 8)
+                    (Text(T("İpucu: ", "Tip: ")).fontWeight(.semibold).foregroundColor(.primary) + Text(correction))
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .background(Color.card, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color(.separator), lineWidth: 0.5))
+                .frame(maxWidth: .infinity, alignment: m.isUser ? .trailing : .leading)
             }
         }
     }
@@ -141,7 +149,7 @@ struct TutorChatView: View {
             }
             .accessibilityLabel(T("Mikrofon", "Microphone"))
             HStack(alignment: .bottom, spacing: 6) {
-                TextField(T("\(target.localizedName) yaz veya konuş", "Type or speak in \(target.localizedName)"), text: $input, axis: .vertical)
+                TextField(T("\(target.localizedName) yanıt ver…", "Reply in \(target.localizedName)…"), text: $input, axis: .vertical)
                     .lineLimit(1...4)
                     .padding(.vertical, 10)
                     .padding(.leading, 14)
@@ -159,8 +167,8 @@ struct TutorChatView: View {
                 .opacity(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isThinking ? 0.3 : 1)
                 .accessibilityLabel(T("Gönder", "Send"))
             }
-            .frame(minHeight: 44)
-            .liquidGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .frame(minHeight: 48)
+            .liquidGlass(RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

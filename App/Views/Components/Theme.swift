@@ -22,14 +22,14 @@ extension Color {
     static func hex(_ value: UInt32) -> Color { Color(UIColor(hex: value)) }
 
     /// Vurgu rengi metni ve ikonlar için (beyazda 6.80:1, koyu hücrede 5.95:1).
-    static let brand = Color.dynamic(0x4A46D1, 0x8E8CFF)
+    static let brand = Color.dynamic(0x4F4BD8, 0x8E8CFF)
     /// Dolgulu düğmeler; üzerinde beyaz metin (6.31:1 / 5.06:1).
     static let accentFill = Color.dynamic(0x4F4BD8, 0x5E5CE6)
     static let accentSoft = Color.dynamic(0x4F4BD8, 0x7D7AFF).opacity(0.14)
 
-    static let success = Color.dynamic(0x1A7F4B, 0x30D158)
-    static let successFill = Color.hex(0x1A7F4B)
-    static let danger = Color.dynamic(0xD70015, 0xFF6961)
+    static let success = Color.dynamic(0x248A3D, 0x30D158)
+    static let successFill = Color.hex(0x248A3D)
+    static let danger = Color.dynamic(0xD70015, 0xFF453A)
     static let dangerFill = Color.hex(0xD70015)
     static let warning = Color.dynamic(0xB25000, 0xFFB340)
 
@@ -59,7 +59,7 @@ extension Skill {
 enum Radius {
     static let small: CGFloat = 10
     static let medium: CGFloat = 14
-    static let large: CGFloat = 22
+    static let large: CGFloat = 26   // Stitch › card
 }
 
 // MARK: - Düğmeler
@@ -144,16 +144,32 @@ struct SelectableCard<Content: View>: View {
             content()
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-                .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-                .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.medium, style: .continuous))
+                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: Radius.medium, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.large, style: .continuous)
                         .strokeBorder(selected ? color : .clear, lineWidth: 2)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Seçim satırının sağındaki daire: boşken ince halka, seçiliyken vurgu renginde onay.
+struct RadioMark: View {
+    var on: Bool
+    var body: some View {
+        ZStack {
+            Circle().strokeBorder(on ? Color.accentFill : Color(.separator), lineWidth: 2)
+            if on {
+                Circle().fill(Color.accentFill)
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+            }
+        }
+        .frame(width: 22, height: 22)
+        .accessibilityHidden(true)
     }
 }
 
@@ -183,7 +199,73 @@ struct SkillBadge: View {
             .font(.system(size: size * 0.45, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background(skill.color, in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+            .background(skill.color, in: RoundedRectangle(cornerRadius: size * 0.25, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+extension Skill {
+    /// Bugün halkası açıklaması için kısa ad
+    var shortTitle: String {
+        switch self {
+        case .speaking: return T("Konuşma", "Speak")
+        case .writing: return T("Yazma", "Write")
+        case .reading: return T("Okuma", "Read")
+        case .grammar: return T("Gramer", "Grammar")
+        }
+    }
+}
+
+/// İmza öğesi: Bugün halkası. Günlük hedefe doğru ilerleme becerilerin renginde dilimlere bölünür,
+/// ortada günlük seri (SF Pro Rounded). Web'deki todayRing() ile aynı geometri.
+struct TodayRingView: View {
+    var log: DayLog
+    var progress: Double
+    var streak: Int
+    var size: CGFloat = 176
+
+    private var segments: [(Color, Double)] {
+        let parts = Skill.allCases.compactMap { s -> (Color, Int)? in
+            let v = log.sk[s.rawValue] ?? 0
+            return v > 0 ? (s.color, v) : nil
+        }
+        let total = parts.reduce(0) { $0 + $1.1 }
+        if total == 0 { return log.seconds > 0 ? [(Color.accentFill, 1)] : [] }
+        return parts.map { ($0.0, Double($0.1) / Double(total)) }
+    }
+
+    var body: some View {
+        let line = size * 16 / 180
+        let gap = segments.count > 1 || progress >= 1 ? 0.03 + line / (size * .pi) : 0
+        ZStack {
+            Circle().stroke(Color.fill2, lineWidth: line)
+            ForEach(Array(arcs(gap: gap).enumerated()), id: \.offset) { _, arc in
+                Circle()
+                    .trim(from: arc.from, to: arc.to)
+                    .stroke(arc.color, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            VStack(spacing: 2) {
+                Text("\(streak)").font(.system(size: 34, weight: .heavy, design: .rounded)).monospacedDigit()
+                Text(T("Günlük Seri", "Day Streak")).font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+            }
+        }
+        .padding(line / 2)
+        .frame(width: size, height: size)
+        .animation(.spring(response: 0.6, dampingFraction: 1), value: progress)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(T("Bugün hedefin yüzde \(Int(progress * 100)) tamamlandı, \(streak) günlük seri",
+                              "Today's goal \(Int(progress * 100)) percent complete, \(streak)-day streak"))
+    }
+
+    private func arcs(gap: Double) -> [(from: Double, to: Double, color: Color)] {
+        var start = 0.0
+        return segments.map { color, share in
+            let len = min(1, progress) * share
+            let arc = (from: start, to: max(start + 0.0005, start + len - gap), color: color)
+            start += len
+            return arc
+        }
     }
 }
 
@@ -453,14 +535,15 @@ extension View {
 /// Renk yalnızca bu tek öne çıkan eylemde (liquid-glass.md › Color on glass).
 struct GlassProminentButtonStyle: ButtonStyle {
     var color: Color = .accentFill
+    var fullWidth = true
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
             .foregroundStyle(.white)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .padding(.horizontal, 16)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 52)
+            .padding(.horizontal, fullWidth ? 16 : 28)
             .liquidGlass(Capsule(), interactive: true, tint: isEnabled ? color : Color.gray.opacity(0.6))
             .opacity(isEnabled ? 1 : 0.55)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)

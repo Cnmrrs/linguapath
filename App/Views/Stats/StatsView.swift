@@ -8,10 +8,10 @@ struct StatsView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    levelCard
-                    summaryGrid
+                VStack(alignment: .leading, spacing: 24) {
                     weekChart
+                    summaryGrid
+                    skillsSection
                     shopCard
                     achievements
                 }
@@ -22,74 +22,83 @@ struct StatsView: View {
         }
     }
 
-    private var levelCard: some View {
-        let xp = app.progress.totalXP
-        let level = app.level
-        return HStack(spacing: 16) {
-            ZStack {
-                RingView(progress: LevelSystem.progress(for: xp), lineWidth: 11, color: .success)
-                VStack(spacing: 0) {
-                    Text(T("Seviye", "Level")).font(.caption).foregroundStyle(.secondary)
-                    Text("\(level)").font(.title.weight(.bold))
+    // MARK: Haftalık dakika (Stitch › Progress)
+
+    private var weekChart: some View {
+        let data = app.lastSevenDays
+        let total = data.reduce(0) { $0 + $1.minutes }
+        let first = Calendar.current.date(byAdding: .day, value: -6, to: .now) ?? .now
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(T("Haftalık Dakika", "Weekly Minutes")).font(.headline)
+                    Text(T("\(total) dk toplam · \(total / 7) dk ortalama", "\(total) min total · \(total / 7) min avg"))
+                        .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                 }
+                Spacer()
+                Text("\(first.formatted(.dateTime.day().month(.abbreviated))) – \(Date.now.formatted(.dateTime.day().month(.abbreviated)))")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Color.brand)
             }
-            .frame(width: 92, height: 92)
-            .accessibilityElement(children: .combine)
-            VStack(alignment: .leading, spacing: 4) {
-                if let p = app.profile {
-                    Text("\(p.target.flag) \(p.target.localizedName) · \(p.level.cefr)").font(.headline)
-                    Label(p.goal.title, systemImage: p.goal.icon).font(.subheadline).foregroundStyle(.secondary)
-                }
-                Text(T("Sonraki seviyeye \(LevelSystem.xpForLevel(level + 1) - xp) XP", "\(LevelSystem.xpForLevel(level + 1) - xp) XP to next level"))
-                    .font(.footnote).foregroundStyle(.secondary)
+            Chart(Array(data.enumerated()), id: \.offset) { _, day in
+                BarMark(x: .value("Day", day.label), y: .value("Minutes", max(day.minutes, 1)))
+                    .foregroundStyle(day.minutes > 0 ? Color.accentFill : Color.fill2)
+                    .cornerRadius(9)
             }
-            Spacer()
+            .chartYAxis(.hidden)
+            .frame(height: 140)
+            .accessibilityLabel(data.map { "\($0.label): \($0.minutes)" }.joined(separator: ", "))
         }
         .card()
     }
 
     private var summaryGrid: some View {
-        LazyVGrid(columns: columns, spacing: 8) {
-            statTile("flame.fill", .flame, "\(app.currentStreak)", T("Günlük seri", "Day streak"))
-            statTile("trophy.fill", .gold, "\(app.progress.bestStreak)", T("En iyi seri", "Best streak"))
-            statTile("bolt.fill", .gold, "\(app.progress.totalXP)", T("Toplam XP", "Total XP"))
-            statTile("book.closed.fill", .brand, "\(app.progress.lessonsCompleted)", T("Ders", "Lessons"))
-            statTile("sparkles", .success, "\(app.progress.perfectLessons)", T("Hatasız", "Flawless"))
-            statTile("bubble.left.fill", .gem, "\(app.progress.tutorMessages)", T("Sohbet mesajı", "Chat messages"))
+        HStack(spacing: 12) {
+            statTile(T("Seri", "Streak"), T("\(app.currentStreak) g", "\(app.currentStreak)d"))
+            statTile(T("Toplam XP", "Total XP"), app.progress.totalXP.formatted())
+            statTile(T("Seviye", "Level"), "\(app.level)")
         }
     }
 
-    private func statTile(_ icon: String, _ color: Color, _ value: String, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: icon).foregroundStyle(color)
-            Text(value).font(.title2.weight(.bold)).monospacedDigit()
-            Text(label).font(.footnote).foregroundStyle(.secondary)
+    private func statTile(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            Text(value).font(.title2.weight(.bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
         }
-        .padding(12)
+        .padding(.horizontal, 16).padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.medium, style: .continuous))
+        .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
-    private var weekChart: some View {
-        let data = app.lastSevenDays
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(T("Son 7 gün", "Last 7 Days")).font(.headline)
-            Chart(Array(data.enumerated()), id: \.offset) { _, day in
-                BarMark(x: .value("Day", day.label), y: .value("XP", day.xp))
-                    .foregroundStyle(day.isToday ? Color.brand : Color(.systemFill))
-                    .cornerRadius(6)
-                    .annotation(position: .top) {
-                        if day.xp > 0 { Text("\(day.xp)").font(.caption).foregroundStyle(.secondary) }
-                    }
+    // MARK: Beceriler: haftalık süre ve doğruluk halkası
+
+    private var skillsSection: some View {
+        let minutes = app.weekSkillMinutes
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(T("Beceriler", "Skills")).font(.headline).padding(.horizontal, 4)
+            VStack(spacing: 0) {
+                ForEach(Array(Skill.allCases.enumerated()), id: \.element) { i, skill in
+                    if i > 0 { Divider().padding(.leading, 16) }
+                    skillRow(skill, minutes: minutes[skill] ?? 0)
+                }
             }
-            .chartYAxis(.hidden)
-            .frame(height: 160)
-            Text(T("Bu hafta: \(data.reduce(0) { $0 + $1.xp }) XP · \(data.reduce(0) { $0 + $1.minutes }) dk",
-                   "This week: \(data.reduce(0) { $0 + $1.xp }) XP · \(data.reduce(0) { $0 + $1.minutes }) min"))
-                .font(.footnote).foregroundStyle(.secondary)
+            .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
         }
-        .card()
+    }
+
+    private func skillRow(_ skill: Skill, minutes: Int) -> some View {
+        let acc = app.accuracy(for: skill)
+        return HStack(spacing: 12) {
+            RingView(progress: Double(acc ?? 0) / 100, lineWidth: 4, color: skill.color).frame(width: 30, height: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(skill.title).font(.headline)
+                Text(T("Bu hafta \(minutes) dk", "\(minutes) min this week")).font(.footnote).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text(acc.map { T("%\($0)", "\($0)%") } ?? "—").monospacedDigit()
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10).frame(minHeight: 56)
+        .accessibilityElement(children: .combine)
     }
 
     private var shopCard: some View {
