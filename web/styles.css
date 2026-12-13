@@ -618,3 +618,16 @@ label.row { cursor: pointer; }
 .row.col-row .grow { min-width: 200px; }
 .word.ghost .translit { color: transparent; }
 .row.col-row .seg { width: 100%; }
+
+/* ---------- Yükleme çubukları ---------- */
+.load-wrap { display: flex; align-items: center; gap: 10px; width: min(320px, 100%); margin: 6px auto 0; }
+.load-wrap .loadpct { font-size: 13px; min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+.loadbar { flex: 1; height: 8px; border-radius: 9999px; background: var(--fill); overflow: hidden; position: relative; }
+.loadbar i { position: absolute; inset: 0 auto 0 0; width: 4%; border-radius: inherit; background: var(--accent-fill); transition: width 0.25s linear; }
+.loadbar i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent); animation: lp-shine 1.2s linear infinite; }
+@keyframes lp-shine { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+#netbar { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 100; pointer-events: none; opacity: 0; transition: opacity 0.2s; overflow: hidden; }
+#netbar::before { content: ""; position: absolute; top: 0; bottom: 0; width: 40%; border-radius: 0 3px 3px 0; background: var(--accent-fill); animation: lp-net 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+#netbar.on { opacity: 1; }
+@keyframes lp-net { from { left: -40%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .loadbar i::after, #netbar::before { animation: none; } #netbar::before { width: 100%; left: 0; opacity: 0.6; } }

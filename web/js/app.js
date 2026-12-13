@@ -3,6 +3,7 @@ import * as D from './data.js';
 import * as AI from './ai.js';
 import * as Cloud from './cloud.js';
 import { icon as I, GOAL_ICON, SKILL_ICON, appleLogo, googleLogo } from './icons.js';
+import { sfx, sfxOn, setSfx } from './sfx.js';
 
 const $app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -224,17 +225,97 @@ let recognizer = null;
 function startListening(onText, onEnd) {
   if (!SR) { toast(T('Bu tarayıcı konuşma tanımayı desteklemiyor. Chrome veya Safari dene, ya da yazarak cevapla.', "This browser doesn't support speech recognition. Try Chrome or Safari, or type your answer.")); return false; }
   stopListening();
-  recognizer = new SR();
-  recognizer.lang = target().speech;
-  recognizer.interimResults = true;
-  recognizer.continuous = false;
-  recognizer.onresult = e => { let t = ''; for (const r of e.results) t += r[0].transcript; onText(t); };
-  recognizer.onerror = e => { if (e.error === 'not-allowed') toast(T('Mikrofon izni verilmedi.', 'Microphone permission denied.')); };
-  recognizer.onend = () => { recognizer = null; onEnd(); };
-  try { recognizer.start(); } catch { recognizer = null; return false; }
+  const rec = new SR();
+  recognizer = rec;
+  rec.lang = target().speech;
+  rec.interimResults = true;
+  rec.continuous = false;
+  // Bazı tarayıcılar (iOS Safari, Android) sustuktan sonra kendiliğinden durmaz:
+  // son sözden 1,4 sn sonra, hiç konuşulmazsa 7 sn sonra, en fazla 20 sn sonra durdur.
+  let silence = setTimeout(() => stopListening(), 7000);
+  const hardStop = setTimeout(() => stopListening(), 20000);
+  rec.onresult = e => {
+    let t = ''; let final = true;
+    for (const r of e.results) { t += r[0].transcript; if (!r.isFinal) final = false; }
+    onText(t);
+    clearTimeout(silence);
+    silence = setTimeout(() => stopListening(), final ? 300 : 1400);
+  };
+  rec.onspeechend = () => { clearTimeout(silence); silence = setTimeout(() => stopListening(), 500); };
+  rec.onerror = e => { if (e.error === 'not-allowed') toast(T('Mikrofon izni verilmedi.', 'Microphone permission denied.')); };
+  rec.onend = () => { clearTimeout(silence); clearTimeout(hardStop); if (recognizer === rec) recognizer = null; sfx('micOff'); onEnd(); };
+  try { rec.start(); } catch { recognizer = null; clearTimeout(silence); clearTimeout(hardStop); return false; }
+  sfx('micOn');
   return true;
 }
-function stopListening() { if (recognizer) { try { recognizer.stop(); } catch { /* */ } } }
+function stopListening() {
+  const rec = recognizer;
+  if (!rec) return;
+  try { rec.stop(); } catch { /* */ }
+  // stop() bazen onend tetiklemez: kısa süre sonra zorla kapat
+  setTimeout(() => { if (recognizer === rec) { try { rec.abort(); } catch { /* */ } } }, 800);
+}
+
+// =====================================================================
+// Yükleme çubukları
+// =====================================================================
+// Büyük çubuk: tahmini süreye göre ilerler (1 - e^(-t/τ)), iş bitince %100'e tamamlanır.
+const barStarts = {};
+const loadBar = (key, est, cls = '') => {
+  if (!barStarts[key]) barStarts[key] = Date.now();
+  return `<div class="loadbar ${cls}" data-start="${barStarts[key]}" data-est="${est}" role="progressbar" aria-label="${T('Yükleniyor', 'Loading')}"><i></i></div>`;
+};
+const clearBar = key => { delete barStarts[key]; };
+function tickBars() {
+  const now = Date.now();
+  document.querySelectorAll('.loadbar[data-start]').forEach(b => {
+    const t = (now - Number(b.dataset.start)) / 1000, est = Number(b.dataset.est) || 8;
+    const p = 1 - Math.exp(-t / (est / 2.2));
+    const pct = Math.min(97, 4 + p * 93);
+    b.firstElementChild.style.width = pct + '%';
+    b.setAttribute('aria-valuenow', Math.round(pct));
+    const lbl = b.parentElement?.querySelector('.loadpct');
+    if (lbl) lbl.textContent = `%${Math.round(pct)}`;
+  });
+  requestAnimationFrame(tickBars);
+}
+requestAnimationFrame(tickBars);
+// Üstte ince ağ çubuğu: herhangi bir yapay zekâ isteği sürerken
+const netbar = document.createElement('div');
+netbar.id = 'netbar'; netbar.setAttribute('aria-hidden', 'true');
+document.body.appendChild(netbar);
+AI.onActivity(n => netbar.classList.toggle('on', n > 0));
+
+// =====================================================================
+// Ders ön yükleme: sıradaki ders arka planda hazırlanır, açınca anında başlar
+// =====================================================================
+const LCACHE = 'lp-lesson-cache';
+const lessonKey = spec => `${S.profile?.target}:${S.profile?.level}:${S.profile?.appLanguage}:${spec.id}`;
+const lcacheAll = () => { try { return JSON.parse(localStorage.getItem(LCACHE)) || {}; } catch { return {}; } };
+function lcacheTake(k) { const all = lcacheAll(); const c = all[k]; if (c) { delete all[k]; localStorage.setItem(LCACHE, JSON.stringify(all)); } return c?.content || null; }
+function lcachePut(k, content) {
+  const all = lcacheAll(); all[k] = { content, at: Date.now() };
+  const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
+  for (const old of keys.slice(4)) delete all[old];
+  try { localStorage.setItem(LCACHE, JSON.stringify(all)); } catch { localStorage.removeItem(LCACHE); }
+}
+const inflight = {};
+function fetchLesson(spec) {
+  const k = lessonKey(spec);
+  if (!inflight[k]) inflight[k] = AI.generateLesson(spec, S.profile, P().recentMistakes).finally(() => { delete inflight[k]; });
+  return inflight[k];
+}
+let prefetchTimer = null;
+function prefetchNext(delay = 1200) {
+  clearTimeout(prefetchTimer);
+  prefetchTimer = setTimeout(async () => {
+    const n = nextLesson();
+    if (!n || !S.profile || !AI.keys.get(S.profile.aiProvider) || ui.lesson) return;
+    const k = lessonKey(n);
+    if (lcacheAll()[k] || inflight[k]) return;
+    try { lcachePut(k, await fetchLesson(n)); } catch { /* sessiz: açınca tekrar denenir */ }
+  }, delay);
+}
 
 // =====================================================================
 // Metin karşılaştırma ve değerlendirme
@@ -473,6 +554,7 @@ async function onUser(user) {
   }
   render();
   loadMotivation();
+  prefetchNext(2500);
 }
 
 function onRemote(d) {
@@ -588,7 +670,8 @@ function renderOnboarding() {
     case 'generating':
       body = `<div class="generating"><div class="orb"><span>${d.targets[0] ? D.TARGETS[d.targets[0]].flag : ''}</span></div>
         <h2 class="title2">${T('Kişisel planın hazırlanıyor', 'Building your personal plan')}</h2>
-        <p class="secondary" id="genTip">${T('Amacını analiz ediyorum…', 'Analyzing your goal…')}</p></div>`;
+        <p class="secondary" id="genTip">${T('Amacını analiz ediyorum…', 'Analyzing your goal…')}</p>
+        <div class="load-wrap">${loadBar('plan', 12)}<span class="loadpct tertiary num">%4</span></div></div>`;
       break;
     case 'preview': {
       const pl = d.plan;
@@ -612,7 +695,7 @@ async function runGeneration() {
   const tips = [T('Seviyene uygun konuları seçiyorum…', 'Picking topics for your level…'), T('Becerilerine göre dersleri dağıtıyorum…', 'Distributing lessons across your skills…'),
     T('Gerçek hayattan senaryolar ekliyorum…', 'Adding real-life scenarios…'), T('Son rötuşlar…', 'Final touches…')];
   let i = 0;
-  const timer = setInterval(() => { const el = document.getElementById('genTip'); if (el && i < tips.length) el.textContent = tips[i++]; }, 2200);
+  const timer = setInterval(() => { const el = document.getElementById('genTip'); if (el && i < tips.length) el.textContent = tips[i++]; }, 2000);
   const prof = profileFromDraft(ui.draft);
   try {
     ui.draft.plan = await AI.generatePlan(prof);
@@ -622,6 +705,8 @@ async function runGeneration() {
     ui.draft.planError = e.message;
   }
   clearInterval(timer);
+  clearBar('plan');
+  sfx('ready');
   ui.step = STEPS.indexOf('preview');
   render();
 }
@@ -733,8 +818,9 @@ function renderHome() {
 
   const nextCard = next ? `<section class="group"><h2 class="group-title">${T('Sıradaki Ders', 'Next Lesson')}</h2>
     <div class="list-card">${lessonRow(next, next.id, true)}</div></section>`
-    : ui.busy.regen ? `<section class="card empty"><span class="spinner large"></span><b>${T(`${target().name()} planın hazırlanıyor…`, `Building your ${target().name()} plan…`)}</b>
-      <p class="secondary sub">${T('Seviyene göre, en baştan öğreterek ilerleyen bir plan.', 'A plan matched to your level that teaches from the ground up.')}</p></section>`
+    : ui.busy.regen ? `<section class="card empty"><b>${T(`${target().name()} planın hazırlanıyor…`, `Building your ${target().name()} plan…`)}</b>
+      <p class="secondary sub">${T('Seviyene göre, en baştan öğreterek ilerleyen bir plan.', 'A plan matched to your level that teaches from the ground up.')}</p>
+      <div class="load-wrap w100">${loadBar('regen', 12)}<span class="loadpct tertiary num">%4</span></div></section>`
     : S.plan ? `<section class="card empty"><span class="accent">${I('trophy', 28)}</span><b>${T('Planı bitirdin.', 'You finished the plan.')}</b>
       <p class="secondary sub">${T('Öğrendiklerine ve hatalarına göre yeni üniteler oluşturalım.', "Let's create new units based on what you learned and your mistakes.")}</p></section>`
     : `<section class="card empty"><span class="accent">${I('info', 28)}</span><b>${T('Henüz ders yok.', 'No lessons yet.')}</b>
@@ -916,6 +1002,7 @@ function renderSettings() {
       <small class="field-label">Liquid Glass</small>${seg('setGlass', prefs.glass, [['clear', T('Şeffaf', 'Clear')], ['regular', T('Normal', 'Regular')], ['tinted', T('Tonlu', 'Tinted')]])}
       <div class="glass-preview" id="glassPreview" aria-hidden="true"><div class="glass lens" id="glassBlob">${T('Camı Sürükle', 'Drag Glass')}</div></div>
       ${CAN_REFRACT ? `<button class="row inset" data-act="toggleRefract" role="switch" aria-checked="${prefs.refract}"><span class="grow"><b class="reg">${T('Kenar Kırılması', 'Edge Refraction')}</b><small>${T('Camın kenarında içeriği büker. Daha fazla pil kullanır.', 'Bends content at the glass edge. Uses more battery.')}</small></span><span class="switch ${prefs.refract ? 'on' : ''}"><i></i></span></button>` : ''}
+      <button class="row inset" data-act="toggleSfx" role="switch" aria-checked="${sfxOn()}"><span class="grow"><b class="reg">${T('Ses Efektleri', 'Sound Effects')}</b><small>${T('Doğru, yanlış, ders bitti ve mikrofon sesleri.', 'Sounds for correct, wrong, lesson complete and the mic.')}</small></span><span class="switch ${sfxOn() ? 'on' : ''}"><i></i></span></button>
     </div><p class="footnote">${T('Cam yalnızca sekme çubuğu, gezinme düğmeleri, sayfalar ve ana düğmede kullanılır. “Şeffaflığı Azalt” veya “Kontrastı Artır” açıksa opak olur.', 'Glass appears only on the tab bar, navigation buttons, sheets and the primary button. With Reduce Transparency or Increase Contrast on, it turns opaque.')}</p>`;
 
   const ai = `<div class="section-label">${T('Yapay Zekâ ve Sistem', 'AI & System')}</div><div class="list-card">
@@ -951,10 +1038,14 @@ async function loadLesson() {
   const L = ui.lesson;
   L.phase = 'loading'; render();
   try {
-    L.content = await AI.generateLesson(L.spec, S.profile, P().recentMistakes);
+    const k = lessonKey(L.spec);
+    L.content = lcacheTake(k) || await fetchLesson(L.spec);
+    clearBar('lesson');
+    sfx('ready');
     if (L.content.vocabulary.length) { P().word = L.content.vocabulary[Math.floor(Math.random() * L.content.vocabulary.length)]; save(); }
     L.phase = 'intro';
   } catch (e) {
+    clearBar('lesson');
     L.phase = 'failed'; L.error = e.message;
   }
   if (ui.lesson === L) render();
@@ -981,6 +1072,7 @@ function renderLesson() {
     return `<div class="screen lesson center-col"><div class="nav-row">${closeBtn('closeLesson')}</div><div class="grow"></div>
       <div class="orb small" style="--c:${sk.color}">${I(SKILL_ICON[L.spec.skill], 30)}</div>
       <h2 class="title2 center">${esc(L.spec.title)}</h2><p class="secondary">${T('Dersin sana özel hazırlanıyor…', 'Preparing your personal lesson…')}</p>
+      <div class="load-wrap">${loadBar('lesson', 14)}<span class="loadpct tertiary num">%4</span></div>
       <div class="grow"></div><div class="card tip-card"><span class="banner-ic">${I('bulb', 20)}</span><p class="secondary sm">${tips[Math.floor(Math.random() * tips.length)]}</p></div></div>`;
   }
   if (L.phase === 'failed') {
@@ -1007,7 +1099,7 @@ function renderLesson() {
   let bottom;
   if (!L.check || L.check === 'checking') {
     bottom = glassDock(`<button class="btn-tint wide" id="checkBtn" data-act="check" ${canCheck() && !L.check ? '' : 'disabled'}>
-      ${L.check === 'checking' ? '<span class="spinner"></span>' : ex.type === 'grammarTip' ? T('Anladım', 'Got It') : ex.type === 'learn' ? T('Öğrendim', 'Got It') : T('Kontrol Et', 'Check')}</button>`);
+      ${L.check === 'checking' ? `<span class="spinner"></span> ${T('Kontrol ediliyor…', 'Checking…')}` : ex.type === 'grammarTip' ? T('Anladım', 'Got It') : ex.type === 'learn' ? T('Öğrendim', 'Got It') : T('Kontrol Et', 'Check')}</button>`);
   } else {
     bottom = renderFeedback(L.check);
   }
@@ -1146,7 +1238,7 @@ function confetti() {
 async function doCheck() {
   const L = ui.lesson;
   const ex = lessonEx();
-  if (TEACH.includes(ex.type)) return nextExercise();
+  if (TEACH.includes(ex.type)) { sfx('learn'); return nextExercise(); }
   stopListening();
   L.check = 'checking'; render();
   const res = await evaluateExercise(ex, L.response);
@@ -1158,6 +1250,7 @@ async function doCheck() {
   if (ex.type === 'writing') L.writing++;
   if (ex.type === 'speaking' && L.response?.type !== 'skipped') L.speaking++;
   if (navigator.vibrate) navigator.vibrate(res.correct ? 15 : [25, 40, 25]);
+  sfx(res.uncounted ? 'tap' : !res.correct ? 'wrong' : L.combo >= 3 && L.combo % 3 === 0 ? 'combo' : 'correct');
   L.check = res;
   render();
 }
@@ -1176,6 +1269,8 @@ function nextExercise() {
     const seconds = Math.min(Math.max(Math.round((Date.now() - L.started) / 1000), 30), max);
     L.reward = recordLesson(L.spec, L.correct, L.graded, seconds, L.mistakes, L.writing, L.speaking);
     L.phase = 'done';
+    sfx('complete');
+    prefetchNext(2500);
     render();
   }
 }
@@ -1208,6 +1303,7 @@ async function requestReply() {
     const turn = await AI.tutorReply(c.scenario, history, S.profile);
     if (turn.correction) { const lu = [...c.messages].reverse().find(m => m.user); if (lu) lu.correction = turn.correction; }
     c.messages.push({ user: false, text: turn.reply, translation: turn.translation, show: true });
+    sfx('receive');
     if (localStorage.getItem('lp-autospeak') !== '0') speak(turn.reply);
   } catch (e) {
     c.error = e.message;
@@ -1222,6 +1318,7 @@ function sendChat() {
   if (!text || c.thinking) return;
   stopListening();
   c.messages.push({ user: true, text });
+  sfx('send');
   c.input = '';
   c.userCount++;
   requestReply();
@@ -1408,8 +1505,10 @@ const actions = {
       S.plan = ui.draft.plan; S.plans = {};
       save();
       ui.draft = null; ui.step = 0; ui.route = 'home';
+      sfx('start');
       render();
       loadMotivation();
+      prefetchNext(300);
       return;
     }
     if (step === 'ai') setKey(ui.aiForm.provider, ui.aiForm.key);
@@ -1434,12 +1533,12 @@ const actions = {
     save(); ui.editing = null; toast(T('Yapay zekâ ayarları kaydedildi', 'AI settings saved'), 'check'); render();
   },
   // --- gezinme
-  tab: el => { ui.route = el.dataset.v; ui.editing = null; ui.langMenu = false; render(); window.scrollTo(0, 0); },
+  tab: el => { if (ui.route !== el.dataset.v) sfx('tap'); ui.route = el.dataset.v; ui.editing = null; ui.langMenu = false; render(); window.scrollTo(0, 0); },
   startLesson: el => { const l = allLessons().find(x => x.id === el.dataset.id); if (l) openLesson(l); },
   lockedNode: () => { toast(T('Önce önceki dersleri tamamla', 'Finish the previous lessons first'), 'lock'); navigator.vibrate?.(30); },
   extendPlan: async () => {
     ui.busy.extend = true; render();
-    try { const units = await AI.generateNextUnits(S.plan, S.profile, P().recentMistakes); S.plan.units.push(...units); save(); }
+    try { const units = await AI.generateNextUnits(S.plan, S.profile, P().recentMistakes); S.plan.units.push(...units); save(); sfx('ready'); prefetchNext(); }
     catch (e) { toast(e.message); }
     ui.busy.extend = false; render();
   },
@@ -1447,12 +1546,12 @@ const actions = {
   retryLesson: () => loadLesson(),
   closeLesson: () => { stopListening(); ui.lesson = null; render(); },
   quitLesson: () => { if (confirm(T('Dersten çıkmak istiyor musun? İlerlemen kaydedilmeyecek.', "Quit the lesson? Your progress won't be saved."))) { stopListening(); window.speechSynthesis?.cancel(); ui.lesson = null; render(); } },
-  beginLesson: () => { ui.lesson.started = Date.now(); ui.lesson.phase = 'ex'; render(); const ex = lessonEx(); if (ex.type === 'listening') setTimeout(() => speak(ex.prompt), 400); },
+  beginLesson: () => { sfx('start'); ui.lesson.started = Date.now(); ui.lesson.phase = 'ex'; render(); const ex = lessonEx(); if (ex.type === 'listening') setTimeout(() => speak(ex.prompt), 400); },
   check: () => { if (canCheck()) doCheck(); },
   nextEx: () => nextExercise(),
-  choose: el => { const ex = lessonEx(); ui.lesson.response = { type: 'choice', value: ex.options[Number(el.dataset.i)] }; render(); },
-  pick: el => { ui.lesson.picked.push(Number(el.dataset.i)); updateReorder(); },
-  unpick: el => { ui.lesson.picked = ui.lesson.picked.filter(i => i !== Number(el.dataset.i)); updateReorder(); },
+  choose: el => { sfx('select'); const ex = lessonEx(); ui.lesson.response = { type: 'choice', value: ex.options[Number(el.dataset.i)] }; render(); },
+  pick: el => { sfx('tap'); ui.lesson.picked.push(Number(el.dataset.i)); updateReorder(); },
+  unpick: el => { sfx('tap'); ui.lesson.picked = ui.lesson.picked.filter(i => i !== Number(el.dataset.i)); updateReorder(); },
   readAns: el => {
     const ex = lessonEx(); const q = Number(el.dataset.q);
     ui.lesson.answers[q] = ex.questions[q].options[Number(el.dataset.i)];
@@ -1463,7 +1562,12 @@ const actions = {
     const L = ui.lesson;
     if (L.listening) { stopListening(); return; }
     if (startListening(t => { L.transcript = t; L.response = { type: 'text', value: t }; const el = document.getElementById('transcript'); if (el) el.innerHTML = `<b>${esc(t)}</b>`; },
-      () => { L.listening = false; if (ui.lesson === L) render(); })) { L.listening = true; render(); }
+      () => {
+        L.listening = false;
+        if (ui.lesson !== L) return;
+        // Konuşma bitti: söylenen varsa otomatik kontrol et
+        if (L.transcript.trim() && !L.check && lessonEx().type === 'speaking') doCheck(); else render();
+      })) { L.listening = true; render(); }
   },
   skipSpeak: () => { stopListening(); ui.lesson.response = { type: 'skipped' }; doCheck(); },
   speak: el => speak(el.dataset.text, !!el.dataset.slow),
@@ -1516,6 +1620,7 @@ const actions = {
     S.profile.languages.push({ code: a.code, level: a.level }); ui.addLang = null;
     switchLang(a.code);
   },
+  toggleSfx: () => { setSfx(!sfxOn()); sfx('select'); render(); },
   setTranslit: el => { S.profile.translit = el.dataset.v; save(); render(); },
   regenPlan: () => regenPlan(false),
   stepDaily: el => { S.profile.dailyMinutes = Math.min(60, Math.max(5, S.profile.dailyMinutes + Number(el.dataset.v))); evaluateGoal(); save(); render(); },
@@ -1567,9 +1672,11 @@ function switchLang(code, force = false) {
 
 async function regenPlan(replaceOnFailure) {
   ui.busy.regen = true; render();
-  try { S.plan = await AI.generatePlan(S.profile); toast(T('Yeni kişisel planın hazır', 'Your new personal plan is ready'), 'sparkles'); }
+  try { S.plan = await AI.generatePlan(S.profile); sfx('ready'); toast(T('Yeni kişisel planın hazır', 'Your new personal plan is ready'), 'sparkles'); }
   catch (e) { if (replaceOnFailure || !S.plan) S.plan = D.fallbackPlan(S.profile); toast(e.message); }
+  clearBar('regen');
   save(); ui.busy.regen = false; render();
+  prefetchNext();
 }
 
 async function loadMotivation() {
@@ -1675,6 +1782,7 @@ if (cloudOn) {
   if (S.profile) refreshStreak();
   loadMotivation();
 }
+if (S.profile) prefetchNext(2500);
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('./sw.js').catch(() => {});

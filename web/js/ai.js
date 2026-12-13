@@ -31,7 +31,18 @@ export class AIError extends Error {
   }
 }
 
+// Etkinlik sayacı: arayüzdeki ince yükleme çubuğu için
+let pending = 0;
+const listeners = new Set();
+export const onActivity = fn => listeners.add(fn);
+const bump = d => { pending = Math.max(0, pending + d); listeners.forEach(fn => fn(pending)); };
+
 async function post(url, headers, body) {
+  bump(1);
+  try { return await postRaw(url, headers, body); } finally { bump(-1); }
+}
+
+async function postRaw(url, headers, body) {
   let res;
   try {
     res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
@@ -60,11 +71,15 @@ export async function complete(cfg, system, messages, json = false, maxTokens = 
     text = (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
   } else if (cfg.provider === 'openai') {
     const body = { model, messages: [{ role: 'system', content: sys }, ...messages], max_completion_tokens: maxTokens };
+    // gpt-5 ailesi akıl yürütme modelleri: hız için en düşük akıl yürütme
+    if (/^(gpt-5|o\d)/.test(model)) body.reasoning_effort = /^gpt-5/.test(model) ? 'minimal' : 'low';
     if (json) body.response_format = { type: 'json_object' };
     const j = await post('https://api.openai.com/v1/chat/completions', { Authorization: `Bearer ${cfg.key}` }, body);
     text = j.choices?.[0]?.message?.content || '';
   } else {
     const generationConfig = { maxOutputTokens: maxTokens };
+    // Gemini 2.5: düşünmeyi kapat (Pro'da kapatılamaz, en düşük bütçe)
+    if (/gemini-2\.5/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: /pro/.test(model) ? 128 : 0 };
     if (json) generationConfig.responseMimeType = 'application/json';
     const j = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.key)}`, {}, {
       systemInstruction: { parts: [{ text: sys }] },
@@ -122,7 +137,7 @@ export async function generatePlan(p) {
   const system = 'You are a world-class language curriculum designer and an encouraging personal coach. You design highly personalized, goal-driven study plans. You always answer with strict JSON.';
   const user = `${ctx(p)}
 
-TASK: Build a personalized study plan: 4 units × 5 lessons (20 lessons), from easiest to hardest, matched to the learner's level.
+TASK: Build a personalized study plan: 2 units × 5 lessons (10 lessons), from easiest to hardest, matched to the learner's level. (More units are added later as they progress.)
 RULES:
 - Every lesson must directly serve the learner's reason for learning, using realistic situations they will actually face.
 - Each lesson has exactly one "skill" chosen ONLY from: ${p.skills.join(', ')}. Distribute lessons across these skills and vary them so consecutive lessons differ when possible.
@@ -138,7 +153,7 @@ JSON schema:
 {"title": string, "summary": string, "weeklyFocus": [string],
  "units": [{"title": string, "description": string,
    "lessons": [{"title": string, "skill": "speaking" | "writing" | "reading" | "grammar", "topic": string, "objectives": [string], "estimatedMinutes": number}]}]}`;
-  const j = extractJSON(await complete(cfgOf(p), system, [{ role: 'user', content: user }], true, 8000));
+  const j = extractJSON(await complete(cfgOf(p), system, [{ role: 'user', content: user }], true, 4000));
   const units = (j.units || []).map(u => toUnit(u, p)).filter(u => u.lessons.length);
   if (!units.length) throw new AIError(-2);
   return { title: j.title || '', summary: j.summary || '', weeklyFocus: j.weeklyFocus || [], units, createdAt: Date.now() };
@@ -191,7 +206,7 @@ export async function generateLesson(spec, p, mistakes) {
   const ui = APP_LANGS[p.appLanguage].english;
   const tl = TARGETS[p.target].english;
   const beginner = ['beginner', 'a1'].includes(p.level);
-  const count = Math.min(16, Math.max(8, Math.round(spec.estimatedMinutes * (beginner ? 1.1 : 0.8))));
+  const count = Math.min(12, Math.max(7, Math.round(spec.estimatedMinutes * (beginner ? 1 : 0.7))));
   const alphabet = TARGETS[p.target].script && /alphabet|letter/i.test(`${spec.topic} ${spec.title}`);
   const review = !mistakes.length || spec.isAdHoc ? '' : '\nAlso weave in 1-2 items that recycle these recent mistakes:\n' + mistakes.slice(0, 6).join('\n');
   const system = `You are an expert ${tl} teacher who creates engaging, accurate, level-appropriate interactive lessons for a language-learning app. Content must be natural, correct ${tl}. You always answer with strict JSON.`;
@@ -220,7 +235,7 @@ Return JSON:
   "vocabulary": [{"word": "${tl} word/phrase", "meaning": "${ui} meaning", "example": "short ${tl} example"}],
   "exercises": [ ...exactly ${count} objects... ]
 }
-"vocabulary" has 4-6 items.
+"vocabulary" has 3-5 items. Keep every text short: this must load fast.
 
 Exercise object types (field "type"):
 - "learn": {"type","word": the new ${tl} word/phrase,"meaning": ${ui} meaning,"example": short ${tl} example sentence using it,"exampleMeaning": ${ui} translation of the example,"note": optional 1-sentence pronunciation or usage tip in ${ui}}
@@ -233,7 +248,7 @@ Exercise object types (field "type"):
 - "listening": {"type","instruction","prompt": ${tl} sentence that the app will read aloud (learner types what they hear),"answer": the same sentence,"explanation": its meaning in ${ui}}
 - "speaking": {"type","instruction","prompt": a ${tl} sentence to say aloud, or (B1+) a short question to answer orally,"answer": the sentence itself or a sample answer,"explanation": meaning / pronunciation tip in ${ui}}
 - "writing": {"type","instruction","prompt": writing task in ${ui} (level-appropriate, 2-6 sentences, goal-related),"answer": a model answer in ${tl}}`;
-  const j = extractJSON(await complete(cfgOf(p), system, [{ role: 'user', content: user }], true, 8000));
+  const j = extractJSON(await complete(cfgOf(p), system, [{ role: 'user', content: user }], true, 5000));
   const exercises = (j.exercises || []).map(e => ({ ...e, id: uid(), type: normType(e.type), instruction: e.instruction || '', prompt: e.prompt || '' }))
     .filter(e => e.type && validEx(e));
   if (!exercises.length) throw new AIError(-2);
@@ -267,7 +282,7 @@ Learner's answer: ${answer}
 
 Return JSON: {"correct": boolean, "score": integer 0-100, "feedback": "short encouraging explanation in ${ui}", "corrected": "corrected ${tl} version or null"}`;
   const j = extractJSON(await complete(cfgOf(p), `You are a kind but precise ${tl} teacher grading answers in a language-learning app. Answer with strict JSON.`,
-    [{ role: 'user', content: user }], true, 3000));
+    [{ role: 'user', content: user }], true, 700));
   return { correct: !!j.correct, score: j.score != null ? Math.round(Number(j.score)) : null, feedback: j.feedback || null, corrected: j.corrected || null };
 }
 
@@ -286,7 +301,7 @@ RULES:
 - "translation": ${ui} translation of your reply.
 - "correction": if the learner's LAST message contains mistakes, a brief, kind ${ui} note showing the corrected sentence; otherwise null.
 Respond ONLY with JSON: {"reply": string, "translation": string, "correction": string or null}`;
-  const j = extractJSON(await complete(cfgOf(p), system, history, true, 2000));
+  const j = extractJSON(await complete(cfgOf(p), system, history, true, 600));
   if (!j.reply) throw new AIError(-2);
   return j;
 }
@@ -297,6 +312,6 @@ export async function motivation(p, streak, totalXP, metYesterday) {
 Current streak: ${streak} days. Total XP: ${totalXP}. Did they hit the goal yesterday: ${metYesterday ? 'yes' : 'no'}.
 Write ONE motivational message (max 2 short sentences, 1-2 emojis) in ${APP_LANGS[p.appLanguage].english} that connects today's practice to their personal goal. You may include one tiny ${TARGETS[p.target].english} phrase. Plain text only.`;
   const t = await complete(cfgOf(p), 'You are an upbeat, witty personal language coach. You write very short, personal motivational messages.',
-    [{ role: 'user', content: user }], false, 1500);
+    [{ role: 'user', content: user }], false, 300);
   return t.trim().replace(/^"|"$/g, '');
 }
