@@ -63,9 +63,13 @@ let handlers = { user: () => {}, remote: () => {}, status: () => {} };
 export async function init(h) {
   handlers = { ...handlers, ...h };
   if (!enabled) return;
+  // Tarayıcıdan verilerin (oturum dahil) silinmemesini iste
+  try { navigator.storage?.persist?.(); } catch { /* yoksay */ }
   const base = '../vendor/firebase/';
-  const [appMod, authMod, fsMod] = await Promise.all([
-    import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')]);
+  const load = () => Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')]);
+  let mods;
+  try { mods = await load(); } catch { await new Promise(r => setTimeout(r, 800)); mods = await load(); } // bir kez yeniden dene
+  const [appMod, authMod, fsMod] = mods;
   A = authMod; F = fsMod;
   const app = appMod.initializeApp(config);
   auth = A.initializeAuth(app, { persistence: [A.indexedDBLocalPersistence, A.browserLocalPersistence], popupRedirectResolver: A.browserPopupRedirectResolver });
@@ -77,7 +81,10 @@ export async function init(h) {
     A.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
     F.connectFirestoreEmulator(db, '127.0.0.1', 8080);
   }
-  A.getRedirectResult(auth).catch(e => handlers.status({ error: new AuthError(e.code, e.message).message }));
+  if (localStorage.getItem('lp-auth-redirect')) {
+    localStorage.removeItem('lp-auth-redirect');
+    A.getRedirectResult(auth).catch(e => handlers.status({ error: new AuthError(e.code, e.message).message }));
+  }
   A.onAuthStateChanged(auth, user => {
     state.user = user ? describe(user) : null;
     state.ready = true;
@@ -103,20 +110,22 @@ const standalone = () => matchMedia('(display-mode: standalone)').matches || nav
 
 async function withProvider(provider, credentialFromError) {
   const cur = auth.currentUser;
-  const useRedirect = standalone();
+  // Önce açılır pencere: iOS/Safari'de yönlendirme (redirect) akışı depolama bölümlemesi yüzünden
+  // sık sık oturumsuz geri döner. Yalnızca pencere açılamazsa yönlendirmeye düş.
   try {
     if (cur?.isAnonymous) {
       // Misafir hesabını kalıcı hesaba yükselt: uid ve tüm veriler aynı kalır.
-      return useRedirect ? await A.linkWithRedirect(cur, provider) : await A.linkWithPopup(cur, provider);
+      return await A.linkWithPopup(cur, provider);
     }
-    return useRedirect ? await A.signInWithRedirect(auth, provider) : await A.signInWithPopup(auth, provider);
+    return await A.signInWithPopup(auth, provider);
   } catch (e) {
     if (e.code === 'auth/credential-already-in-use' || e.code === 'auth/email-already-in-use') {
       // Bu hesap zaten var: ona giriş yap (misafir verisi, hesapta veri yoksa taşınır).
       const cred = credentialFromError(e);
       if (cred) return A.signInWithCredential(auth, cred);
     }
-    if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') {
+    if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment' || (standalone() && e.code === 'auth/internal-error')) {
+      localStorage.setItem('lp-auth-redirect', '1');
       return cur?.isAnonymous ? A.linkWithRedirect(cur, provider) : A.signInWithRedirect(auth, provider);
     }
     throw e;
@@ -173,12 +182,16 @@ export const deleteAccount = () => wrap(async () => {
 // ---------------------------------------------------------------------
 const clean = v => JSON.parse(JSON.stringify(v ?? null));
 
-export async function loadUserData(uid) {
+const timeoutAfter = (ms, v = null) => new Promise(r => setTimeout(() => r(v), ms));
+// Sunucudan oku; ağ yavaşsa birkaç saniye sonra cihazdaki Firestore önbelleğine düş.
+const readDoc = (ref, ms) => Promise.race([
+  F.getDoc(ref).catch(() => F.getDocFromCache(ref).catch(() => null)),
+  timeoutAfter(ms).then(() => F.getDocFromCache(ref).catch(() => null)),
+]);
+
+export async function loadUserData(uid, ms = 6000) {
   const ref = F.doc(db, 'users', uid);
-  const [main, priv] = await Promise.all([
-    F.getDoc(ref).catch(() => null),
-    F.getDoc(F.doc(ref, 'private', 'settings')).catch(() => null),
-  ]);
+  const [main, priv] = await Promise.all([readDoc(ref, ms), readDoc(F.doc(ref, 'private', 'settings'), ms)]);
   return { data: main?.exists() ? main.data() : null, settings: priv?.exists() ? priv.data() : null };
 }
 

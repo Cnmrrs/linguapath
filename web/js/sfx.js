@@ -4,14 +4,29 @@ const enabled = () => localStorage.getItem('lp-sfx') !== '0';
 export const sfxOn = enabled;
 export const setSfx = on => localStorage.setItem('lp-sfx', on ? '1' : '0');
 
+// iOS 17+: sessiz anahtarı açıkken de Web Audio duyulsun ("ambient" = sessiz modda kısılır)
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* desteklenmiyor */ }
+
 function ac() {
   if (!ctx) {
     const C = window.AudioContext || window.webkitAudioContext;
     if (!C) return null;
     ctx = new C();
   }
-  if (ctx.state === 'suspended') ctx.resume();
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
   return ctx;
+}
+
+// iOS Safari, ses bağlamını yalnızca bir dokunuş içinde başlayan sesle açar: sessiz bir tampon çal.
+let unlocked = false;
+function unlock() {
+  const c = ac();
+  if (!c) return;
+  try {
+    const b = c.createBuffer(1, 1, 22050), s = c.createBufferSource();
+    s.buffer = b; s.connect(c.destination); s.start(0);
+  } catch { /* yoksay */ }
+  if (c.state === 'running') unlocked = true;
 }
 
 /** Tek nota: frekans, başlama gecikmesi, süre, dalga, ses */
@@ -51,5 +66,7 @@ export function sfx(name) {
   try { SOUNDS[name](c); } catch { /* sessiz */ }
 }
 
-// iOS Safari: ilk dokunuşta ses bağlamını aç
-addEventListener('pointerdown', () => { if (enabled()) ac(); }, { once: true, capture: true });
+// Uygulama arka plandan dönünce iOS bağlamı askıya alır: her dokunuşta yeniden aç.
+const onGesture = () => { if (!enabled()) return; if (!unlocked || ctx?.state !== 'running') unlock(); };
+for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, onGesture, { capture: true, passive: true });
+document.addEventListener('visibilitychange', () => { if (document.hidden) unlocked = false; });

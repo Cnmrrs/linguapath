@@ -24,6 +24,7 @@ export class AIError extends Error {
     else if (status === 401 || status === 403) text = T(`API anahtarı geçersiz veya yetkisiz (${status}).`, `API key is invalid or unauthorized (${status}).`);
     else if (status === 429) text = T('İstek limiti aşıldı ya da bakiye yetersiz (429). Biraz sonra tekrar dene.', 'Rate limit or quota exceeded (429). Try again shortly.');
     else if (status === -1) text = T('API anahtarı yok. Ayarlar > Yapay zekâ bölümünden ekle.', 'No API key. Add one in Settings > AI.');
+    else if (status === -3) text = T('Yapay zekâ çok uzun sürdü, istek iptal edildi. Tekrar dene ya da Ayarlar\'da Hızlı modu aç.', 'The AI took too long and the request was cancelled. Retry, or turn on Fast mode in Settings.');
     else if (status === -2) text = T('Yapay zekâ yanıtı okunamadı. Tekrar dene.', "Couldn't read the AI response. Please retry.");
     else text = T(`Yapay zekâ hatası (${status}): ${msg}`, `AI error (${status}): ${msg}`);
     super(text);
@@ -37,19 +38,21 @@ const listeners = new Set();
 export const onActivity = fn => listeners.add(fn);
 const bump = d => { pending = Math.max(0, pending + d); listeners.forEach(fn => fn(pending)); };
 
-async function post(url, headers, body) {
+async function post(url, headers, body, timeout) {
   bump(1);
-  try { return await postRaw(url, headers, body); } finally { bump(-1); }
+  try { return await postRaw(url, headers, body, timeout); } finally { bump(-1); }
 }
 
-async function postRaw(url, headers, body) {
-  let res;
+async function postRaw(url, headers, body, timeout = 45000) {
+  let res, text;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeout);
   try {
-    res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+    res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: ctl.signal });
+    text = await res.text();
   } catch {
-    throw new AIError(0);
-  }
-  const text = await res.text();
+    throw new AIError(ctl.signal.aborted ? -3 : 0);
+  } finally { clearTimeout(timer); }
   let json = null;
   try { json = JSON.parse(text); } catch { /* boş */ }
   if (!res.ok) throw new AIError(res.status, (json && (json.error?.message || json.message)) || text.slice(0, 200));
@@ -59,7 +62,12 @@ async function postRaw(url, headers, body) {
 const JSON_ONLY = '\n\nRespond ONLY with a single valid JSON object. No markdown fences, no commentary.';
 
 /** cfg: {provider, model, key} */
-export async function complete(cfg, system, messages, json = false, maxTokens = 4000) {
+// Hızlı mod: sohbet, değerlendirme ve hızlı antrenmanda sağlayıcının en hızlı modelini kullanır.
+export const FAST_MODELS = { claude: 'claude-haiku-5-5', openai: 'gpt-5-mini', gemini: 'gemini-2.5-flash-lite' };
+export const fastMode = () => localStorage.getItem('lp-fast') !== '0';
+export const setFastMode = on => localStorage.setItem('lp-fast', on ? '1' : '0');
+
+export async function complete(cfg, system, messages, json = false, maxTokens = 4000, timeout = 45000) {
   if (!cfg.key) throw new AIError(-1);
   const model = (cfg.model || '').trim() || PROVIDERS[cfg.provider].model;
   const sys = json ? system + JSON_ONLY : system;
@@ -67,14 +75,14 @@ export async function complete(cfg, system, messages, json = false, maxTokens = 
   if (cfg.provider === 'claude') {
     const j = await post('https://api.anthropic.com/v1/messages', {
       'x-api-key': cfg.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true',
-    }, { model, max_tokens: maxTokens, system: sys, messages });
+    }, { model, max_tokens: maxTokens, system: sys, messages }, timeout);
     text = (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
   } else if (cfg.provider === 'openai') {
     const body = { model, messages: [{ role: 'system', content: sys }, ...messages], max_completion_tokens: maxTokens };
     // gpt-5 ailesi akıl yürütme modelleri: hız için en düşük akıl yürütme
     if (/^(gpt-5|o\d)/.test(model)) body.reasoning_effort = /^gpt-5/.test(model) ? 'minimal' : 'low';
     if (json) body.response_format = { type: 'json_object' };
-    const j = await post('https://api.openai.com/v1/chat/completions', { Authorization: `Bearer ${cfg.key}` }, body);
+    const j = await post('https://api.openai.com/v1/chat/completions', { Authorization: `Bearer ${cfg.key}` }, body, timeout);
     text = j.choices?.[0]?.message?.content || '';
   } else {
     const generationConfig = { maxOutputTokens: maxTokens };
@@ -85,7 +93,7 @@ export async function complete(cfg, system, messages, json = false, maxTokens = 
       systemInstruction: { parts: [{ text: sys }] },
       contents: messages.map(m => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.content }] })),
       generationConfig,
-    });
+    }, timeout);
     text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
   }
   if (!text) throw new AIError(-2);
@@ -119,6 +127,7 @@ function ctx(p) {
 }
 
 const cfgOf = p => ({ provider: p.aiProvider, model: p.aiModel, key: keys.get(p.aiProvider) });
+const fastCfg = p => (fastMode() ? { ...cfgOf(p), model: FAST_MODELS[p.aiProvider] } : cfgOf(p));
 
 function toLesson(l, p) {
   const skill = SKILL_ORDER.includes(String(l.skill || '').toLowerCase().trim()) ? String(l.skill).toLowerCase().trim() : (p.skills[0] || 'grammar');
@@ -153,7 +162,7 @@ JSON schema:
 {"title": string, "summary": string, "weeklyFocus": [string],
  "units": [{"title": string, "description": string,
    "lessons": [{"title": string, "skill": "speaking" | "writing" | "reading" | "grammar", "topic": string, "objectives": [string], "estimatedMinutes": number}]}]}`;
-  const j = extractJSON(await complete(cfgOf(p), system, [{ role: 'user', content: user }], true, 4000));
+  const j = extractJSON(await complete(cfgOf(p), system, [{ role: 'user', content: user }], true, 4000, 90000));
   const units = (j.units || []).map(u => toUnit(u, p)).filter(u => u.lessons.length);
   if (!units.length) throw new AIError(-2);
   return { title: j.title || '', summary: j.summary || '', weeklyFocus: j.weeklyFocus || [], units, createdAt: Date.now() };
@@ -172,7 +181,7 @@ ${mistakes.slice(0, 15).join('\n')}
 TASK: Create the NEXT 2 units × 5 lessons. Build on what was learned, slightly increase difficulty, recycle weak points, keep everything tied to the learner's goal. Skills only from: ${p.skills.join(', ')}. Texts in ${APP_LANGS[p.appLanguage].english}, "topic" in English.
 JSON schema: {"units": [{"title": string, "description": string, "lessons": [{"title": string, "skill": string, "topic": string, "objectives": [string], "estimatedMinutes": number}]}]}`;
   const j = extractJSON(await complete(cfgOf(p), 'You are a language curriculum designer continuing a learner\'s personalized plan. Answer with strict JSON.',
-    [{ role: 'user', content: user }], true, 6000));
+    [{ role: 'user', content: user }], true, 6000, 90000));
   return (j.units || []).map(u => toUnit(u, p)).filter(u => u.lessons.length);
 }
 
@@ -206,7 +215,8 @@ export async function generateLesson(spec, p, mistakes) {
   const ui = APP_LANGS[p.appLanguage].english;
   const tl = TARGETS[p.target].english;
   const beginner = ['beginner', 'a1'].includes(p.level);
-  const count = Math.min(12, Math.max(7, Math.round(spec.estimatedMinutes * (beginner ? 1 : 0.7))));
+  // Hızlı antrenman / tekrar kısa tutulur: daha az içerik = çok daha hızlı yanıt
+  const count = spec.isAdHoc ? (beginner ? 7 : 6) : Math.min(12, Math.max(7, Math.round(spec.estimatedMinutes * (beginner ? 1 : 0.7))));
   const alphabet = TARGETS[p.target].script && /alphabet|letter/i.test(`${spec.topic} ${spec.title}`);
   const review = !mistakes.length || spec.isAdHoc ? '' : '\nAlso weave in 1-2 items that recycle these recent mistakes:\n' + mistakes.slice(0, 6).join('\n');
   const system = `You are an expert ${tl} teacher who creates engaging, accurate, level-appropriate interactive lessons for a language-learning app. Content must be natural, correct ${tl}. You always answer with strict JSON.`;
@@ -248,7 +258,7 @@ Exercise object types (field "type"):
 - "listening": {"type","instruction","prompt": ${tl} sentence that the app will read aloud (learner types what they hear),"answer": the same sentence,"explanation": its meaning in ${ui}}
 - "speaking": {"type","instruction","prompt": a ${tl} sentence to say aloud, or (B1+) a short question to answer orally,"answer": the sentence itself or a sample answer,"explanation": meaning / pronunciation tip in ${ui}}
 - "writing": {"type","instruction","prompt": writing task in ${ui} (level-appropriate, 2-6 sentences, goal-related),"answer": a model answer in ${tl}}`;
-  const j = extractJSON(await complete(cfgOf(p), system, [{ role: 'user', content: user }], true, 5000));
+  const j = extractJSON(await complete(spec.isAdHoc ? fastCfg(p) : cfgOf(p), system, [{ role: 'user', content: user }], true, spec.isAdHoc ? 3000 : 5000, 60000));
   const exercises = (j.exercises || []).map(e => ({ ...e, id: uid(), type: normType(e.type), instruction: e.instruction || '', prompt: e.prompt || '' }))
     .filter(e => e.type && validEx(e));
   if (!exercises.length) throw new AIError(-2);
@@ -281,8 +291,8 @@ Reference / expected answer: ${reference || '-'}
 Learner's answer: ${answer}
 
 Return JSON: {"correct": boolean, "score": integer 0-100, "feedback": "short encouraging explanation in ${ui}", "corrected": "corrected ${tl} version or null"}`;
-  const j = extractJSON(await complete(cfgOf(p), `You are a kind but precise ${tl} teacher grading answers in a language-learning app. Answer with strict JSON.`,
-    [{ role: 'user', content: user }], true, 700));
+  const j = extractJSON(await complete(fastCfg(p), `You are a kind but precise ${tl} teacher grading answers in a language-learning app. Answer with strict JSON.`,
+    [{ role: 'user', content: user }], true, 700, 30000));
   return { correct: !!j.correct, score: j.score != null ? Math.round(Number(j.score)) : null, feedback: j.feedback || null, corrected: j.corrected || null };
 }
 
@@ -301,7 +311,7 @@ RULES:
 - "translation": ${ui} translation of your reply.
 - "correction": if the learner's LAST message contains mistakes, a brief, kind ${ui} note showing the corrected sentence; otherwise null.
 Respond ONLY with JSON: {"reply": string, "translation": string, "correction": string or null}`;
-  const j = extractJSON(await complete(cfgOf(p), system, history, true, 600));
+  const j = extractJSON(await complete(fastCfg(p), system, history, true, 500, 30000));
   if (!j.reply) throw new AIError(-2);
   return j;
 }
@@ -311,7 +321,7 @@ export async function motivation(p, streak, totalXP, metYesterday) {
   const user = `${ctx(p)}
 Current streak: ${streak} days. Total XP: ${totalXP}. Did they hit the goal yesterday: ${metYesterday ? 'yes' : 'no'}.
 Write ONE motivational message (max 2 short sentences, 1-2 emojis) in ${APP_LANGS[p.appLanguage].english} that connects today's practice to their personal goal. You may include one tiny ${TARGETS[p.target].english} phrase. Plain text only.`;
-  const t = await complete(cfgOf(p), 'You are an upbeat, witty personal language coach. You write very short, personal motivational messages.',
+  const t = await complete(fastCfg(p), 'You are an upbeat, witty personal language coach. You write very short, personal motivational messages.',
     [{ role: 'user', content: user }], false, 300);
   return t.trim().replace(/^"|"$/g, '');
 }

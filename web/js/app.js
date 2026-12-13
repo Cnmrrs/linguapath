@@ -4,6 +4,7 @@ import * as AI from './ai.js';
 import * as Cloud from './cloud.js';
 import { icon as I, GOAL_ICON, SKILL_ICON, appleLogo, googleLogo } from './icons.js';
 import { sfx, sfxOn, setSfx } from './sfx.js';
+import * as Games from './games.js';
 
 const $app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -57,6 +58,8 @@ function load() {
   return blank();
 }
 let S = load();
+// Bu cihazda daha önce oturum açılmışsa Firebase'i beklemeden uygulamayı önbellekten hemen aç.
+let optimistic = cloudOn && !!S.profile && !!S.owner;
 const persistLocal = () => localStorage.setItem(STORE, JSON.stringify(S));
 function save() {
   S.rev = Date.now();
@@ -93,6 +96,32 @@ const currentStreak = () => ([dayKey(), dayOffset(-1)].includes(P().lastGoalDay)
 const allLessons = () => (S.plan?.units || []).flatMap(u => u.lessons);
 const nextLesson = () => allLessons().find(l => !l.completed) || null;
 const target = () => D.TARGETS[S.profile?.target || 'en'];
+
+// ---------- Bekleme mini oyunları ----------
+const WAIT_GAME = '<div class="wait-game card" data-wg></div>';
+function learnWords(content) {
+  // Dersteki kelimeleri oyunlar için sakla (dil başına en fazla 80)
+  const code = S.profile.target, all = P().learned || {};
+  const fresh = [...(content.vocabulary || []).map(v => ({ w: v.word, m: v.meaning })),
+    ...(content.exercises || []).filter(e => e.type === 'learn').map(e => ({ w: e.word, m: e.meaning }))]
+    .filter(x => x.w && x.m && x.w.length <= 40).map(x => ({ w: x.w.trim(), m: String(x.m).replace(/\s*\(.*?\)\s*/g, ' ').trim().slice(0, 40) }));
+  const seen = new Set(), list = [];
+  for (const x of [...fresh, ...(all[code] || [])]) { const k = x.w.toLowerCase(); if (!seen.has(k)) { seen.add(k); list.push(x); } }
+  all[code] = list.slice(0, 80);
+  P().learned = all;
+}
+function mountGames() {
+  const el = $app.querySelector('[data-wg]');
+  if (!el) return;
+  const code = S.profile?.target || ui.draft?.targets?.[0] || 'en';
+  const lang = S.profile?.appLanguage || ui.draft?.appLanguage || getLang();
+  const learned = (S.profile && P().learned?.[code]) || [];
+  const words = learned.length >= 8 ? learned : [...learned, ...Games.starterWords(code, lang)];
+  const mode = S.profile ? scriptMode() : (D.TARGETS[code].script ? 'both' : 'off');
+  const show = w => (mode === 'off' || !D.hasCyrillic(w) ? w : mode === 'latin' ? D.translit(w) : `${w} (${D.translit(w)})`);
+  const mistakes = S.profile ? P().recentMistakes.filter(m => !/^(speaking|writing)/.test(m)) : [];
+  Games.mount(el, { words, mistakes, show });
+}
 const locale = () => (getLang() === 'tr' ? 'tr-TR' : 'en-US');
 // Latin harfleriyle yazım (Rusça vb.): 'both' = asıl yazı + altında Latin, 'latin' = yalnız Latin, 'off' = kapalı
 const scriptMode = () => (target().script ? S.profile?.translit || 'both' : 'off');
@@ -427,12 +456,12 @@ const speakBtn = (text, slow = false, size = '') => `<button class="round-btn ${
 const skillBadge = (k, size = 40) => `<span class="skill-badge" style="--c:${D.SKILLS[k].color};width:${size}px;height:${size}px">${I(SKILL_ICON[k], Math.round(size * 0.5))}</span>`;
 const glyph = (size = 84) => `<div class="glyph" style="--s:${size}px"><span>Aa</span></div>`;
 const minutesLabel = m => T(`${m} dk`, `${m} min`);
-const APP_VERSION = 'v2.1';
+const APP_VERSION = 'v2.2';
 
 // =====================================================================
 // GİRİŞ / HESAP
 // =====================================================================
-function newAuthForm(mode = 'welcome') { return { mode, email: '', password: '', name: '', busy: null, error: null, info: null }; }
+function newAuthForm(mode = 'welcome') { return { mode, email: localStorage.getItem('lp-last-email') || '', password: '', name: '', busy: null, error: null, info: null }; }
 
 function renderAuth(asSheet = false) {
   if (!ui.authForm) ui.authForm = newAuthForm();
@@ -514,9 +543,30 @@ function providerLabel(u) {
 
 // Oturum değişince verileri yükle / birleştir
 async function onUser(user) {
+  if (user && !cloudOn) cloudOn = true; // yavaş başlatma sonrası geç gelen oturum
   if (!user) {
+    optimistic = false;
     ui.loadedUid = null; ui.loadingUser = false;
     render();
+    return;
+  }
+  if (user.email) localStorage.setItem('lp-last-email', user.email);
+  if (S.owner !== user.uid) optimistic = false;
+  // Hızlı yol: aynı kullanıcı ve önbellekte profil var → hemen göster, buluttakini arka planda getir
+  if (ui.loadedUid !== user.uid && ui.loadingUid !== user.uid && S.owner === user.uid && S.profile) {
+    ui.loadedUid = user.uid;
+    S.ownerGuest = user.isGuest;
+    if (!user.isGuest && !S.profile.name && user.name) S.profile.name = user.name.split(' ')[0];
+    refreshStreak();
+    render();
+    loadMotivation();
+    prefetchNext(2500);
+    Cloud.loadUserData(user.uid, 15000).then(({ data, settings }) => {
+      if (S.owner !== user.uid) return;
+      if (settings?.keys && syncKeysOn()) for (const [p, k] of Object.entries(settings.keys)) if (k && AI.PROVIDERS[p]) AI.keys.set(p, k);
+      if (data && (data.rev || 0) > (S.rev || 0)) applyRemote(data);
+      else if (!data || (S.rev || 0) > (data.rev || 0)) save(); // bu cihazdaki daha yeni ilerlemeyi buluta yaz
+    }).catch(() => {});
     return;
   }
   if (ui.loadingUid === user.uid) return;
@@ -557,14 +607,19 @@ async function onUser(user) {
   prefetchNext(2500);
 }
 
-function onRemote(d) {
-  // Başka bir cihazdan gelen güncelleme
-  if (ui.lesson || ui.chat || !d || (d.rev || 0) <= (S.rev || 0)) return;
+let queuedRemote = null;
+function applyRemote(d) {
+  if (!d || (d.rev || 0) <= (S.rev || 0)) return;
+  // Ders/sohbet sırasında gelirse bitince uygula (kaybolmasın)
+  if (ui.lesson || ui.chat) { queuedRemote = d; return; }
+  queuedRemote = null;
   const owner = S.owner, ownerGuest = S.ownerGuest;
   S = hydrate(d); S.owner = owner; S.ownerGuest = ownerGuest;
   persistLocal();
   render();
 }
+// Başka bir cihazdan gelen güncelleme
+const onRemote = d => applyRemote(d);
 
 // =====================================================================
 // ONBOARDING
@@ -671,7 +726,7 @@ function renderOnboarding() {
       body = `<div class="generating"><div class="orb"><span>${d.targets[0] ? D.TARGETS[d.targets[0]].flag : ''}</span></div>
         <h2 class="title2">${T('Kişisel planın hazırlanıyor', 'Building your personal plan')}</h2>
         <p class="secondary" id="genTip">${T('Amacını analiz ediyorum…', 'Analyzing your goal…')}</p>
-        <div class="load-wrap">${loadBar('plan', 12)}<span class="loadpct tertiary num">%4</span></div></div>`;
+        <div class="load-wrap">${loadBar('plan', 12)}<span class="loadpct tertiary num">%4</span></div>${WAIT_GAME}</div>`;
       break;
     case 'preview': {
       const pl = d.plan;
@@ -1008,6 +1063,7 @@ function renderSettings() {
   const ai = `<div class="section-label">${T('Yapay Zekâ ve Sistem', 'AI & System')}</div><div class="list-card">
       ${nav('editAI', T('Yapay Zekâ Sağlayıcı', 'AI Provider'), AI.PROVIDERS[p.aiProvider].name)}
       <button class="row" data-act="editAI"><span class="tertiary">${I('lock', 16)}</span><span class="grow"><b class="reg">${T('API Anahtarı', 'API Key')}</b></span><span class="tertiary mono-sm">${key ? '••••••••' + esc(key.slice(-4)) : `<span class="danger">${T('Eklenmedi', 'Not Added')}</span>`}</span>${I('chevron', 16, 'tertiary')}</button>
+      <button class="row" data-act="toggleFast" role="switch" aria-checked="${AI.fastMode()}"><span class="grow"><b class="reg">${T('Hızlı Mod', 'Fast Mode')}</b><small>${T('Sohbet, değerlendirme ve hızlı antrenmanda en hızlı modeli kullanır.', 'Uses the fastest model for chat, grading and quick workouts.')}</small></span><span class="switch ${AI.fastMode() ? 'on' : ''}"><i></i></span></button>
       ${cloudOn && u && !u.isGuest ? `<button class="row" data-act="toggleSyncKeys" role="switch" aria-checked="${syncKeysOn()}"><span class="grow"><b class="reg">${T('Anahtarı Hesabımda Sakla', 'Keep Key in My Account')}</b></span><span class="switch ${syncKeysOn() ? 'on' : ''}"><i></i></span></button>` : ''}
       ${nav('exportData', T('İlerlemeyi Dışa Aktar', 'Export Progress'))}
       <label class="row"><span class="grow"><b class="reg">${T('İçe Aktar', 'Import')}</b></span><input type="file" accept="application/json" data-input="importData" hidden>${I('chevron', 16, 'tertiary')}</label>
@@ -1040,6 +1096,7 @@ async function loadLesson() {
   try {
     const k = lessonKey(L.spec);
     L.content = lcacheTake(k) || await fetchLesson(L.spec);
+    try { learnWords(L.content); } catch { /* yoksay */ }
     clearBar('lesson');
     sfx('ready');
     if (L.content.vocabulary.length) { P().word = L.content.vocabulary[Math.floor(Math.random() * L.content.vocabulary.length)]; save(); }
@@ -1073,7 +1130,7 @@ function renderLesson() {
       <div class="orb small" style="--c:${sk.color}">${I(SKILL_ICON[L.spec.skill], 30)}</div>
       <h2 class="title2 center">${esc(L.spec.title)}</h2><p class="secondary">${T('Dersin sana özel hazırlanıyor…', 'Preparing your personal lesson…')}</p>
       <div class="load-wrap">${loadBar('lesson', 14)}<span class="loadpct tertiary num">%4</span></div>
-      <div class="grow"></div><div class="card tip-card"><span class="banner-ic">${I('bulb', 20)}</span><p class="secondary sm">${tips[Math.floor(Math.random() * tips.length)]}</p></div></div>`;
+      <p class="secondary sm center tip-line">${I('bulb', 16)} ${tips[Math.floor(Math.random() * tips.length)]}</p>${WAIT_GAME}<div class="grow"></div></div>`;
   }
   if (L.phase === 'failed') {
     return `<div class="screen lesson center-col"><div class="grow"></div><span class="big-ic warn">${I('cloud', 40)}</span><h2 class="title2">${T('Ders hazırlanamadı', "Couldn't prepare the lesson")}</h2>
@@ -1292,6 +1349,7 @@ function closeChat() {
   ui.chat = null;
   recordTutor(c, Math.round((Date.now() - c.started) / 1000));
   render();
+  applyRemote(queuedRemote);
 }
 
 async function requestReply() {
@@ -1338,6 +1396,7 @@ function renderChat() {
         ${!m.user && m.show && m.translation ? `<small class="tr">${esc(m.translation)}</small>` : ''}
         ${m.correction ? `<div class="correction"><i></i><span><b>${T('İpucu', 'Tip')}:</b> ${tli(m.correction)}</span></div>` : ''}</div>`).join('')}
       ${c.thinking ? '<div class="msg ai"><div class="bubble typing" aria-label="…"><i></i><i></i><i></i></div></div>' : ''}
+      ${c.thinking && !c.messages.length ? WAIT_GAME : ''}
       ${c.error ? `<div class="center-col"><p class="form-error">${esc(c.error)}</p><button class="link" data-act="retryChat">${T('Tekrar Dene', 'Retry')}</button></div>` : ''}
     </div>
     <div class="composer">
@@ -1400,7 +1459,7 @@ function renderTabbar() {
 const splash = () => `<div class="screen splash">${glyph(88)}<span class="spinner large"></span></div>`;
 
 function needsAuth() {
-  if (cloudOn) return !Cloud.state.user;
+  if (cloudOn) return optimistic && !Cloud.state.ready ? false : !Cloud.state.user;
   return !S.profile && !localStorage.getItem(LOCAL_START);
 }
 
@@ -1410,7 +1469,7 @@ function render() {
   setLang(S.profile?.appLanguage || ui.draft?.appLanguage || getLang());
   Cloud.setLanguage(getLang());
   let html, view;
-  if (!Cloud.state.ready || ui.loadingUser) { html = splash(); view = 'splash'; }
+  if ((!Cloud.state.ready && !optimistic) || ui.loadingUser) { html = splash(); view = 'splash'; }
   else if (needsAuth()) { html = `<div class="screen">${renderAuth(false)}</div>`; view = 'auth'; }
   else if (ui.authSheet) { html = `<div class="screen">${renderAuth(true)}</div>`; view = 'sheet'; }
   else if (!S.profile) { html = renderOnboarding(); view = 'ob' + ui.step; }
@@ -1426,6 +1485,7 @@ function render() {
   const pill = $app.querySelector('.tabbar .pill');
   if (pill) { const to = +pill.dataset.to; if (to !== pillFrom) requestAnimationFrame(() => requestAnimationFrame(() => pill.style.setProperty('--i', to))); pillFrom = to; }
   initGlassPreview();
+  mountGames();
   if (document.getElementById('confetti')) confetti();
   const cb = document.getElementById('chatBody');
   if (cb) cb.scrollTop = cb.scrollHeight;
@@ -1470,6 +1530,7 @@ const actions = {
       : T('Çıkış yapılsın mı? İlerlemen hesabında güvende kalır.', 'Sign out? Your progress stays safe in your account.');
     if (!confirm(msg)) return;
     await Cloud.signOut();
+    optimistic = false;
     localStorage.removeItem(STORE); AI.keys.clearAll();
     S = blank(); resetUI(); render();
   },
@@ -1544,8 +1605,8 @@ const actions = {
   },
   // --- ders
   retryLesson: () => loadLesson(),
-  closeLesson: () => { stopListening(); ui.lesson = null; render(); },
-  quitLesson: () => { if (confirm(T('Dersten çıkmak istiyor musun? İlerlemen kaydedilmeyecek.', "Quit the lesson? Your progress won't be saved."))) { stopListening(); window.speechSynthesis?.cancel(); ui.lesson = null; render(); } },
+  closeLesson: () => { stopListening(); ui.lesson = null; render(); applyRemote(queuedRemote); },
+  quitLesson: () => { if (confirm(T('Dersten çıkmak istiyor musun? İlerlemen kaydedilmeyecek.', "Quit the lesson? Your progress won't be saved."))) { stopListening(); window.speechSynthesis?.cancel(); ui.lesson = null; render(); applyRemote(queuedRemote); } },
   beginLesson: () => { sfx('start'); ui.lesson.started = Date.now(); ui.lesson.phase = 'ex'; render(); const ex = lessonEx(); if (ex.type === 'listening') setTimeout(() => speak(ex.prompt), 400); },
   check: () => { if (canCheck()) doCheck(); },
   nextEx: () => nextExercise(),
@@ -1621,6 +1682,7 @@ const actions = {
     switchLang(a.code);
   },
   toggleSfx: () => { setSfx(!sfxOn()); sfx('select'); render(); },
+  toggleFast: () => { AI.setFastMode(!AI.fastMode()); sfx('select'); render(); },
   setTranslit: el => { S.profile.translit = el.dataset.v; save(); render(); },
   regenPlan: () => regenPlan(false),
   stepDaily: el => { S.profile.dailyMinutes = Math.min(60, Math.max(5, S.profile.dailyMinutes + Number(el.dataset.v))); evaluateGoal(); save(); render(); },
@@ -1766,6 +1828,13 @@ window.addEventListener('pagehide', () => Cloud.flush());
 if (localStorage.getItem('lp-ui-lang') && !S.profile) setLang(localStorage.getItem('lp-ui-lang'));
 render();
 if (cloudOn) {
+  // Firebase 12 sn içinde hazır olmazsa (yavaş ağ, takılan depolama) beklemeyi bırak
+  setTimeout(() => {
+    if (Cloud.state.ready || !cloudOn) return;
+    if (S.profile) { Cloud.state.ready = true; render(); return; } // önbellekle devam; oturum gelince eşitlenir
+    Cloud.state.ready = true; cloudOn = false; render();
+    toast(T('Hesap sunucusuna ulaşılamadı. Şimdilik bu cihazda devam ediliyor.', "Couldn't reach the account server. Continuing on this device for now."), 'cloud');
+  }, 12000);
   Cloud.init({
     user: u => onUser(u),
     remote: d => onRemote(d),

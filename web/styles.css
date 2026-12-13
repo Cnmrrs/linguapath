@@ -631,3 +631,46 @@ label.row { cursor: pointer; }
 #netbar.on { opacity: 1; }
 @keyframes lp-net { from { left: -40%; } to { left: 100%; } }
 @media (prefers-reduced-motion: reduce) { .loadbar i::after, #netbar::before { animation: none; } #netbar::before { width: 100%; left: 0; opacity: 0.6; } }
+
+/* ---------- Bekleme mini oyunları ---------- */
+.wait-game { margin-top: 18px; text-align: left; max-width: 460px; width: 100%; align-self: center; }
+.tip-line { display: flex; gap: 6px; align-items: center; justify-content: center; margin: 14px 0 0; padding: 0 12px; }
+.chat-body .wait-game { margin: 8px auto 4px; }
+.generating .wait-game { margin-top: 26px; }
+.wg-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+.wg-head b { font-size: 15px; }
+.wg-score { color: var(--orange); font-weight: 600; font-size: 15px; }
+.wg-score small { color: var(--label-2); font-weight: 400; }
+.wg-tabs { display: flex; gap: 6px; padding: 3px; border-radius: 10px; background: var(--segment-track); margin-bottom: 12px; }
+.wg-tabs button, .wg-tabs span { flex: 1; border: 0; background: none; color: var(--label); font: inherit; font-size: 13px; font-weight: 500; padding: 7px 6px; border-radius: 8px; min-height: 32px; cursor: pointer; }
+.wg-tabs .on { background: var(--segment-selected); box-shadow: 0 1px 3px rgba(0,0,0,.12); font-weight: 600; }
+.wg-tabs .solo { cursor: default; }
+.wg-tabs button, .wg-tabs span { text-align: center; }
+.wg-hint { color: var(--label-2); font-size: 14px; margin: 0 0 10px; }
+.wg-match { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.wg-match > div { display: flex; flex-direction: column; gap: 8px; }
+.wg-chip, .wg-btn, .wg-card { font: inherit; color: var(--label); border: 1.5px solid var(--separator); background: var(--bg-cell-2, var(--fill)); border-radius: 12px; cursor: pointer; transition: transform .15s, background .15s, border-color .15s, opacity .25s; -webkit-tap-highlight-color: transparent; }
+.wg-chip { min-height: 46px; padding: 8px 10px; font-size: 15px; text-align: center; overflow-wrap: anywhere; }
+.wg-chip:active, .wg-btn:active, .wg-card:active { transform: scale(.97); }
+.wg-chip.picked { border-color: var(--accent); background: var(--accent-soft); }
+.wg-chip.done { border-color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); opacity: .45; cursor: default; }
+.wg-chip.bad { border-color: var(--red); animation: wg-shake .3s; }
+@keyframes wg-shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+.wg-quiz { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0 6px; text-align: center; }
+.wg-word { font-size: 24px; font-weight: 700; }
+.wg-eq { color: var(--label-2); }
+.wg-mean { font-size: 19px; }
+.wg-res { text-align: center; margin: 6px 0 0; font-size: 15px; }
+.wg-res.ok { color: var(--green); font-weight: 600; }
+.wg-res.no { color: var(--red); }
+.wg-row { display: flex; gap: 10px; margin-top: 12px; }
+.wg-row:empty { display: none; }
+.wg-btn { flex: 1; text-align: center; min-height: 46px; font-weight: 600; font-size: 16px; }
+.wg-btn.ok { border-color: var(--green); color: var(--green); }
+.wg-btn.no { border-color: var(--red); color: var(--red); }
+.wg-card { display: flex; flex-direction: column; gap: 10px; width: 100%; min-height: 110px; padding: 16px; text-align: center; justify-content: center; align-items: center; }
+.wg-q { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.wg-a { font-size: 17px; color: var(--green); font-weight: 600; overflow-wrap: anywhere; }
+.wg-card.open { border-color: var(--green); }
+.wg-tap { font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .wg-chip.bad { animation: none; } }
