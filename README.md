@@ -19,6 +19,20 @@ Amacına göre şekillenen, yapay zekâ destekli kişisel dil öğrenme uygulama
 
 **Günlük hedef kuralı:** o gün en az 1 ders + seçtiğin dakika (sohbet pratiği de sayılır). Tamamlanınca seri artar, kilitler kalkar, bildirimler iptal olur.
 
+## 🌐 Web sürümü (GitHub Pages)
+
+`web/` klasörü, iOS uygulamasının tarayıcıda çalışan sürümüdür (derleme gerektirmez, saf HTML/CSS/JS).
+
+- Aynı onboarding, kişisel plan, 9 alıştırma türü, sohbet partneri, seri/XP/rozetler, mağaza, Türkçe/İngilizce arayüz
+- Telefona **Ana Ekrana Ekle** ile uygulama gibi kurulur (PWA, çevrimdışı açılır)
+- Ses: tarayıcının konuşma sentezi ve konuşma tanıması (Chrome/Edge/Safari). Desteklenmeyen tarayıcıda konuşma alıştırmaları yazılı cevaplanır
+- Veriler ve API anahtarı yalnızca o tarayıcının `localStorage`'ında durur; Ayarlar'dan dışa/içe aktarılabilir
+- Web'de **olmayanlar:** widget'lar, Siri, Canlı Etkinlikler, uygulama kısıtlama, bildirimler
+
+**Yayınlama:** repo ayarlarında *Settings → Pages → Build and deployment → Source: GitHub Actions* seç. `web/` her değiştiğinde `.github/workflows/pages.yml` siteyi `https://<kullanıcı>.github.io/<repo>/` adresine yükler.
+
+**Yerelde denemek:** `cd web && python3 -m http.server 8000` → http://localhost:8000
+
 ## Kurulum (Mac + Xcode 16+)
 
 ```bash
