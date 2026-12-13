@@ -1,0 +1,78 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode sürümü
+        run: |
+          # Kurulu en yeni Xcode'u seç
+          XCODE=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: Araçları kur
+        run: brew install xcodegen xcbeautify
+
+      - name: Xcode projesini oluştur
+        run: xcodegen generate
+
+      - name: İmzasız derle (Release, iphoneos)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project LinguaPath.xcodeproj \
+            -scheme LinguaPath \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log | xcbeautify --renderer github-actions
+
+      - name: IPA paketle
+        run: |
+          APP=build/Build/Products/Release-iphoneos/LinguaPath.app
+          test -d "$APP"
+          ls "$APP/PlugIns" || true
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry LinguaPath-unsigned.ipa Payload
+          ls -lh LinguaPath-unsigned.ipa
+
+      - name: IPA'yı yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: LinguaPath-unsigned-ipa
+          path: LinguaPath-unsigned.ipa
+          retention-days: 30
+
+      - name: Derleme günlüğünü yükle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          retention-days: 7
+
+      - name: Release olarak yayınla
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: LinguaPath build ${{ github.run_number }}
+          files: LinguaPath-unsigned.ipa
+          body: |
+            İmzasız IPA. Sideloadly / AltStore / TrollStore ile kendi Apple ID'nle imzalayarak yükle.
+    permissions:
+      contents: write

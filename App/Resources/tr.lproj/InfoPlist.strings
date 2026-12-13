@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "LinguaPath, konuşma pratiği yapabilmen ve yapay zekâ partnerinle sohbet edebilmen için mikrofonu kullanır.";
+"NSSpeechRecognitionUsageDescription" = "LinguaPath, telaffuzunu ve cevaplarını kontrol etmek için konuşmanı metne çevirir.";
