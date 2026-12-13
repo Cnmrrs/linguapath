@@ -62,7 +62,7 @@ struct OnboardingFlow: View {
                                             removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)))
             }
             .scrollDismissesKeyboard(.interactively)
-            if step != .generating { footer }
+            .floatingBottomBar { if step != .generating { footer } }
         }
         .background(Color.groupedBackground.ignoresSafeArea())
         .id(draft.appLanguage)
@@ -73,13 +73,7 @@ struct OnboardingFlow: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Button { go(back: true) } label: {
-                Image(systemName: "chevron.left")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.brand)
-                    .frame(width: 44, height: 44)
-                    .background(Color.fill2, in: Circle())
-            }
+            Button { go(back: true) } label: { GlassCircleIcon(systemName: "chevron.left") }
             .accessibilityLabel(T("Geri", "Back"))
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -145,15 +139,14 @@ struct OnboardingFlow: View {
                 go(back: false)
             }
         }
-        .buttonStyle(PrimaryButtonStyle())
+        .buttonStyle(GlassProminentButtonStyle())
         .disabled(!canContinue)
-        .padding(.horizontal, 20)
-        .padding(.bottom, 12)
-        .padding(.top, 8)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
     }
 
     private func go(back: Bool) {
-        if step == .ai && !back { KeychainHelper.save(draft.apiKey, account: draft.provider.rawValue) }
+        if step == .ai && !back { app.storeAPIKey(draft.apiKey, provider: draft.provider) }
         if step == .restriction && !back { Task { _ = await NotificationService.requestAuthorization() } }
         forward = !back
         let next = step.rawValue + (back ? -1 : 1)
@@ -180,6 +173,7 @@ private struct StepTitle: View {
 
 private struct WelcomeStep: View {
     @Bindable var draft: OnboardingDraft
+    @State private var showAuth = false
 
     var body: some View {
         VStack(spacing: 24) {
@@ -219,8 +213,15 @@ private struct WelcomeStep: View {
                     .padding(.horizontal, 16)
                     .frame(minHeight: 50)
                     .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.medium, style: .continuous))
+
+                Button(T("Hesabım var, giriş yap", "I Have an Account")) { showAuth = true }
+                    .font(.body)
+                    .tint(Color.brand)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .padding(.top, 8)
             }
         }
+        .sheet(isPresented: $showAuth) { AuthSheet() }
     }
 }
 

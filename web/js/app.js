@@ -9,6 +9,26 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const plain = s => String(s ?? '').replace(/^[\p{Extended_Pictographic}‍️\s]+/u, '').replace(/[\s\p{Extended_Pictographic}‍️]+$/u, '');
 
 // =====================================================================
+// Görünüm tercihleri (cihaza özel): açık/koyu, cam görünümü, kırılma
+// =====================================================================
+const CAN_REFRACT = /Chrome\/\d+/.test(navigator.userAgent) && !/CriOS|FxiOS/.test(navigator.userAgent);
+const prefs = {
+  get theme() { return localStorage.getItem('lp-theme') || 'system'; },
+  get glass() { return localStorage.getItem('lp-glass') || 'regular'; },
+  get refract() { return CAN_REFRACT && localStorage.getItem('lp-refract') !== '0'; },
+};
+function applyPrefs() {
+  const root = document.documentElement;
+  if (prefs.theme === 'system') delete root.dataset.theme; else root.dataset.theme = prefs.theme;
+  root.dataset.glass = prefs.glass;
+  root.dataset.refract = prefs.refract ? 'on' : 'off';
+  const dark = prefs.theme === 'dark' || (prefs.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.querySelectorAll('meta[name="theme-color"]').forEach(m => { m.content = dark ? '#000000' : '#f2f2f7'; m.removeAttribute('media'); });
+}
+applyPrefs();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyPrefs);
+
+// =====================================================================
 // Kalıcı durum (yerel önbellek + Firestore)
 // =====================================================================
 let cloudOn = Cloud.enabled; // Firebase yüklenemezse yerel moda düşer
@@ -805,6 +825,7 @@ function renderSettings() {
     ${hasKey ? '' : `<p class="form-error">${T('API anahtarı eklenmemiş. Dersler için gerekli.', 'No API key yet. Required for lessons.')}</p>`}
     <div class="section-label">${T('Uygulama dili', 'App language')}</div>
     <div class="seg">${Object.entries(D.APP_LANGS).map(([k, l]) => `<button class="${p.appLanguage === k ? 'on' : ''}" data-act="setAppLang" data-v="${k}">${l.flag} ${l.native}</button>`).join('')}</div>
+    ${renderAppearance()}
     <div class="section-label">${T('Uygulama gibi kullan', 'Use it like an app')}</div>
     <div class="surface card tip-card"><span class="banner-ic">${I('phone', 20)}</span><p class="secondary sm">${T("iPhone: Safari'de Paylaş → <b>Ana Ekrana Ekle</b>. Android/Chrome: menü → <b>Uygulamayı yükle</b>.", 'iPhone: in Safari tap Share → <b>Add to Home Screen</b>. Android/Chrome: menu → <b>Install app</b>.')}</p></div>
     <div class="section-label">${T('Veri', 'Data')}</div>
@@ -1113,12 +1134,69 @@ function renderChat() {
       <button class="send" data-act="sendChat" id="sendBtn" ${c.input.trim() && !c.thinking ? '' : 'disabled'} aria-label="${T('Gönder', 'Send')}">${I('send', 18)}</button></div></div></div>`;
 }
 
+// Ayarlar › Görünüm
+function renderAppearance() {
+  const seg = (act, cur, items) => `<div class="seg" role="radiogroup">${items.map(([v, ic, label]) =>
+    `<button class="${cur === v ? 'on' : ''}" role="radio" aria-checked="${cur === v}" data-act="${act}" data-v="${v}">${I(ic, 16)} ${label}</button>`).join('')}</div>`;
+  return `<div class="section-label">${T('Görünüm', 'Appearance')}</div>
+    ${seg('setTheme', prefs.theme, [['system', 'auto', T('Otomatik', 'Automatic')], ['light', 'sun', T('Açık', 'Light')], ['dark', 'moon', T('Koyu', 'Dark')]])}
+    <div class="section-label">${T('Cam görünümü', 'Glass Look')}</div>
+    ${seg('setGlass', prefs.glass, [['clear', 'drop', T('Şeffaf', 'Clear')], ['regular', 'sparkles', T('Normal', 'Regular')], ['tinted', 'eye', T('Tonlu', 'Tinted')]])}
+    <div class="glass-preview" id="glassPreview" aria-hidden="true">
+      <div class="gp-text">${T('Liquid Glass', 'Liquid Glass')}<small>${T('Kapsülü sürükle, altındaki içeriği nasıl kırdığını gör.', 'Drag the capsule and watch it bend the content beneath.')}</small></div>
+      <div class="glass lens" id="glassBlob">${I('drop', 18)} ${T('Sürükle', 'Drag')}</div>
+    </div>
+    ${CAN_REFRACT ? `<div class="surface list-group"><button class="cell" data-act="toggleRefract" role="switch" aria-checked="${prefs.refract}"><span class="skill-badge" style="--c:#2f6fdb;width:30px;height:30px">${I('drop', 16)}</span><span class="grow">${T('Kenar kırılması', 'Edge Refraction')}<small>${T('Camın kenarında içeriği büker. Daha fazla pil kullanır.', 'Bends content at the glass edge. Uses more battery.')}</small></span><span class="switch ${prefs.refract ? 'on' : ''}"><i></i></span></button></div>` : ''}
+    <p class="footnote">${T('Cam yalnızca sekme çubuğu, gezinme düğmeleri, sayfa ve bildirimlerde kullanılır. Sistemde “Şeffaflığı azalt” veya “Kontrastı artır” açıksa cam opak olur.', 'Glass appears only on the tab bar, navigation buttons, sheets and notifications. With Reduce Transparency or Increase Contrast on, it turns opaque.')}</p>`;
+}
+
+// Sürüklenebilir cam kapsül: parmağı 1:1 izler, bırakınca hızını koruyarak yayla yerine oturur
+function initGlassPreview() {
+  const box = document.getElementById('glassPreview'), blob = document.getElementById('glassBlob');
+  if (!box || !blob) return;
+  const W = () => box.clientWidth - blob.offsetWidth, H = () => box.clientHeight - blob.offsetHeight;
+  let x = W() * 0.62, y = H() * 0.72, vx = 0, vy = 0, tx = x, ty = y, drag = null, raf = 0, hist = [];
+  const put = () => { blob.style.transform = `translate(${x}px, ${y}px)`; };
+  put();
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const step = () => { // kritik sönümlü yay (sıçramasız): response ≈ 0.4 sn
+    const k = 247, c = 31.4, dt = 1 / 60;
+    vx += (k * (tx - x) - c * vx) * dt; vy += (k * (ty - y) - c * vy) * dt;
+    x += vx * dt; y += vy * dt; put();
+    if (Math.abs(tx - x) + Math.abs(ty - y) + Math.abs(vx) + Math.abs(vy) > 0.5) raf = requestAnimationFrame(step); else { x = tx; y = ty; put(); }
+  };
+  const clamp = (v, max) => Math.max(0, Math.min(max, v));
+  blob.addEventListener('pointerdown', e => {
+    cancelAnimationFrame(raf); blob.setPointerCapture(e.pointerId);
+    drag = { ox: e.clientX - x, oy: e.clientY - y }; hist = [{ t: e.timeStamp, x: e.clientX, y: e.clientY }];
+  });
+  blob.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const rb = (o, d) => o < 0 ? o * 0.35 : o > d ? d + (o - d) * 0.35 : o; // kenarda yumuşak direnç
+    x = rb(e.clientX - drag.ox, W()); y = rb(e.clientY - drag.oy, H()); put();
+    hist.push({ t: e.timeStamp, x: e.clientX, y: e.clientY }); if (hist.length > 5) hist.shift();
+  });
+  const end = () => {
+    if (!drag) return; drag = null;
+    const a = hist[0], b = hist[hist.length - 1], dt = Math.max(1, b.t - a.t) / 1000;
+    vx = (b.x - a.x) / dt; vy = (b.y - a.y) / dt;
+    const proj = v => (v / 1000) * 0.99 / (1 - 0.99); // Apple'ın momentum izdüşümü
+    tx = clamp(x + proj(vx), W()); ty = clamp(y + proj(vy), H());
+    if (reduce) { x = tx; y = ty; put(); return; }
+    raf = requestAnimationFrame(step);
+  };
+  blob.addEventListener('pointerup', end); blob.addEventListener('pointercancel', end);
+}
+
 // =====================================================================
 // RENDER
 // =====================================================================
+const TABS = ['home', 'practice', 'stats', 'settings'];
+let pillFrom = 0;
 function renderTabbar() {
-  const tab = (r, ic, label) => `<button class="${ui.route === r ? 'on' : ''}" data-act="tab" data-v="${r}">${I(ic, 23)}<small>${label}</small></button>`;
-  return `<nav class="tabbar">${tab('home', 'learn', T('Öğren', 'Learn'))}${tab('practice', 'chat', T('Pratik', 'Practice'))}${tab('stats', 'chart', T('İlerleme', 'Progress'))}${tab('settings', 'gear', T('Ayarlar', 'Settings'))}</nav>`;
+  const tab = (r, ic, label) => `<button class="${ui.route === r ? 'on' : ''}" data-act="tab" data-v="${r}" ${ui.route === r ? 'aria-current="page"' : ''}>${I(ic, 23)}<small>${label}</small></button>`;
+  const to = Math.max(0, TABS.indexOf(ui.route));
+  return `<nav class="tabbar" aria-label="${T('Sekmeler', 'Tabs')}"><i class="pill" style="--i:${pillFrom}" data-to="${to}"></i>${tab('home', 'learn', T('Öğren', 'Learn'))}${tab('practice', 'chat', T('Pratik', 'Practice'))}${tab('stats', 'chart', T('İlerleme', 'Progress'))}${tab('settings', 'gear', T('Ayarlar', 'Settings'))}</nav>`;
 }
 
 const splash = () => `<div class="screen splash">${glyph(88)}<span class="spinner large"></span></div>`;
@@ -1142,11 +1220,14 @@ function render() {
   else if (ui.chat) { html = renderChat(); view = 'chat'; }
   else {
     const page = { home: renderHome, practice: renderPractice, stats: renderStats, settings: renderSettings }[ui.route] || renderHome;
-    html = `<main class="page">${page()}</main>${renderTabbar()}`;
+    html = `<div class="edge-top" aria-hidden="true"></div><main class="page">${page()}</main><div class="edge-bottom" aria-hidden="true"></div>${renderTabbar()}`;
     view = 'tab-' + ui.route + (ui.editing || '');
   }
   $app.innerHTML = html;
-  if (view !== lastView) { $app.firstElementChild?.classList.add('enter'); lastView = view; }
+  if (view !== lastView) { $app.querySelector('main, .screen')?.classList.add('enter'); lastView = view; }
+  const pill = $app.querySelector('.tabbar .pill');
+  if (pill) { const to = +pill.dataset.to; if (to !== pillFrom) requestAnimationFrame(() => requestAnimationFrame(() => pill.style.setProperty('--i', to))); pillFrom = to; }
+  initGlassPreview();
   if (document.getElementById('confetti')) confetti();
   const cb = document.getElementById('chatBody');
   if (cb) cb.scrollTop = cb.scrollHeight;
@@ -1316,6 +1397,9 @@ const actions = {
     if (needsPlan) regenPlan(old.target !== e.target);
   },
   regenPlan: () => regenPlan(false),
+  setTheme: el => { localStorage.setItem('lp-theme', el.dataset.v); applyPrefs(); render(); },
+  setGlass: el => { localStorage.setItem('lp-glass', el.dataset.v); applyPrefs(); render(); },
+  toggleRefract: () => { localStorage.setItem('lp-refract', prefs.refract ? '0' : '1'); applyPrefs(); render(); },
   setAppLang: el => {
     const p = S.profile; p.appLanguage = el.dataset.v;
     let changed = false;

@@ -8,6 +8,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                AccountSection()
                 if let profile = app.profile {
                     Section(T("Öğrenme", "Learning")) {
                         NavigationLink {
@@ -83,6 +84,8 @@ struct SettingsView: View {
                             ForEach(AppLanguage.allCases) { Text("\($0.flag) \($0.nativeName)").tag($0) }
                         }
                     }
+
+                    AppearanceSection()
 
                     Section(T("Siri & Widget", "Siri & Widgets")) {
                         Label(T("\"Hey Siri, LinguaPath dersimi başlat\"", "\"Hey Siri, start my lesson in LinguaPath\""), systemImage: "mic.fill")
@@ -194,7 +197,7 @@ struct AISettingsView: View {
             VStack(spacing: 20) {
                 AIConfigForm(provider: $provider, model: $model, apiKey: $apiKey)
                 Button(T("Kaydet", "Save")) {
-                    KeychainHelper.save(apiKey, account: provider.rawValue)
+                    app.storeAPIKey(apiKey, provider: provider)
                     var p = app.profile ?? profile
                     p.aiProvider = provider
                     p.aiModel = model.trimmingCharacters(in: .whitespaces).isEmpty ? provider.defaultModel : model

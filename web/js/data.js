@@ -169,7 +169,8 @@ export function afterLesson(acc, goal) {
 }
 
 // ---------- Çevrimdışı yedek plan ----------
-const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+// UUID: iOS sürümü aynı kimlikleri kullanır
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16)));
 export { uid };
 
 export function fallbackPlan(p) {

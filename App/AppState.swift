@@ -44,7 +44,16 @@ final class AppState {
         var profile: UserProfile?
         var plan: StudyPlan?
         var progress: LearningProgress
+        var rev: Double?
+        var owner: String?
+        var ownerGuest: Bool?
     }
+
+    /// Son değişikliğin zamanı (Unix ms). Web ile aynı: büyük olan kazanır.
+    private(set) var rev: Double = 0
+    /// Yerel verinin ait olduğu Firebase kullanıcısı.
+    private var owner: String?
+    private var ownerGuest = false
 
     private func load() {
         guard let data = try? Data(contentsOf: fileURL),
@@ -52,14 +61,164 @@ final class AppState {
         profile = saved.profile
         plan = saved.plan
         progress = saved.progress
+        rev = saved.rev ?? 0
+        owner = saved.owner
+        ownerGuest = saved.ownerGuest ?? false
     }
 
-    func save() {
-        let data = SaveData(profile: profile, plan: plan, progress: progress)
+    private func persistLocal() {
+        let data = SaveData(profile: profile, plan: plan, progress: progress, rev: rev, owner: owner, ownerGuest: ownerGuest)
         if let encoded = try? JSONEncoder().encode(data) {
             try? encoded.write(to: fileURL, options: .atomic)
         }
+    }
+
+    func save() {
+        rev = (Date().timeIntervalSince1970 * 1000).rounded()
+        persistLocal()
         syncShared()
+        schedulePush()
+    }
+
+    // MARK: - Bulut senkronu (web ile aynı users/{uid} belgesi)
+
+    var cloud: CloudService { CloudService.shared }
+    @ObservationIgnored private var pushTask: Task<Void, Never>?
+    @ObservationIgnored private var progressExtras: [String: Any] = [:]
+    @ObservationIgnored private var canPush = false
+    @ObservationIgnored private var lastPull = Date.distantPast
+
+    /// Açılışta: oturum yoksa sessizce misafir hesabı açar, sonra buluttan çeker.
+    func startCloud() async {
+        guard FirebaseConfig.isConfigured else { return }
+        if cloud.user == nil { try? await cloud.signInAnonymously() }
+        await pullFromCloud()
+    }
+
+    func pullFromCloud() async {
+        guard let user = cloud.user else { return }
+        lastPull = Date()
+        cloud.syncing = true
+        defer { cloud.syncing = false }
+        do {
+            let remote = try await cloud.loadUserDoc()
+            let remoteRev = (remote?["rev"] as? NSNumber)?.doubleValue ?? 0
+            let localUsable = profile != nil && (owner == nil || owner == user.uid || ownerGuest)
+            if let remote, remote["profile"] is [String: Any], !(owner == user.uid && rev > remoteRev) {
+                applyRemote(remote, rev: remoteRev, user: user)
+            } else if localUsable {
+                owner = user.uid; ownerGuest = user.isAnonymous
+                persistLocal()
+                canPush = true
+                try await pushNow()
+            }
+            canPush = true
+            cloud.lastSync = Date()
+            cloud.lastError = nil
+            await restoreKeys()
+        } catch {
+            cloud.lastError = error.localizedDescription
+        }
+    }
+
+    private func applyRemote(_ remote: [String: Any], rev remoteRev: Double, user: CloudUser) {
+        func decode<T: Decodable>(_ type: T.Type, _ any: Any?) -> T? {
+            guard let any, !(any is NSNull), JSONSerialization.isValidJSONObject(any),
+                  let data = try? JSONSerialization.data(withJSONObject: any) else { return nil }
+            return try? JSONDecoder().decode(T.self, from: data)
+        }
+        guard let newProfile = decode(UserProfile.self, remote["profile"]) else { return }
+        profile = newProfile
+        plan = decode(StudyPlan.self, remote["plan"])
+        let remoteProgress = remote["progress"] as? [String: Any] ?? [:]
+        progress = decode(LearningProgress.self, remoteProgress) ?? LearningProgress()
+        let known = Set((jsonObject(LearningProgress()) as? [String: Any] ?? [:]).keys).union(["lastGoalDay", "motivationDay", "motivationText"])
+        progressExtras = remoteProgress.filter { !known.contains($0.key) }
+        SharedStore.shared.appLanguage = newProfile.appLanguage
+        rev = remoteRev
+        owner = user.uid
+        ownerGuest = user.isAnonymous
+        persistLocal()
+        syncShared()
+    }
+
+    private func jsonObject<T: Encodable>(_ value: T) -> Any {
+        guard let data = try? JSONEncoder().encode(value) else { return NSNull() }
+        return (try? JSONSerialization.jsonObject(with: data)) ?? NSNull()
+    }
+
+    private func schedulePush() {
+        guard canPush, cloud.user != nil else { return }
+        pushTask?.cancel()
+        pushTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.2))
+            guard !Task.isCancelled else { return }
+            try? await self?.pushNow()
+        }
+    }
+
+    func pushNow() async throws {
+        guard let profile, cloud.user != nil else { return }
+        var progressDict = progressExtras
+        for (k, v) in jsonObject(progress) as? [String: Any] ?? [:] { progressDict[k] = v }
+        let data: [String: Any] = [
+            "profile": jsonObject(profile),
+            "plan": plan.map { jsonObject($0) } ?? NSNull(),
+            "progress": progressDict,
+            "rev": rev
+        ]
+        cloud.syncing = true
+        defer { cloud.syncing = false }
+        do {
+            try await cloud.saveUserDoc(data)
+            cloud.lastSync = Date()
+            cloud.lastError = nil
+        } catch {
+            cloud.lastError = error.localizedDescription
+            throw error
+        }
+    }
+
+    /// Hesapta saklanan API anahtarlarını bu cihazda eksikse geri yükler.
+    private func restoreKeys() async {
+        guard let settings = await cloud.loadSettings(), let keys = settings["keys"] as? [String: Any] else { return }
+        for kind in AIProviderKind.allCases {
+            if let key = keys[kind.rawValue] as? String, !key.isEmpty,
+               (KeychainHelper.load(account: kind.rawValue) ?? "").isEmpty {
+                KeychainHelper.save(key, account: kind.rawValue)
+            }
+        }
+    }
+
+    /// API anahtarını cihaza (Keychain) ve hesabın gizli ayar belgesine kaydeder.
+    func storeAPIKey(_ key: String, provider: AIProviderKind) {
+        KeychainHelper.save(key, account: provider.rawValue)
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task { await cloud.saveKey(trimmed, provider: provider.rawValue) }
+    }
+
+    /// Giriş başarılı olduktan sonra çağrılır: hesabın verisini çeker ya da misafir verisini hesaba taşır.
+    func didSignIn() async {
+        canPush = false
+        await pullFromCloud()
+    }
+
+    func signOut() {
+        pushTask?.cancel()
+        Task {
+            try? await pushNow()
+            cloud.signOut()
+            resetAll()
+            await startCloud()
+        }
+    }
+
+    func deleteAccount() async throws {
+        pushTask?.cancel()
+        canPush = false
+        try await cloud.deleteAccount()
+        resetAll()
+        await startCloud()
     }
 
     // MARK: - Türetilmiş değerler
@@ -337,7 +496,9 @@ final class AppState {
         case .active:
             refreshStreak()
             syncShared()
+            if Date().timeIntervalSince(lastPull) > 20 { Task { await pullFromCloud() } }
         case .background:
+            if canPush { pushTask?.cancel(); Task { try? await pushNow() } }
             if !goalMetToday {
                 LiveActivityManager.shared.startCountdownIfNeeded(profile: profile, streak: currentStreak, minutesLeft: minutesLeftToday)
             }
@@ -356,6 +517,13 @@ final class AppState {
         profile = nil
         plan = nil
         progress = LearningProgress()
+        // Buluttaki eski veri geri gelmesin: sıfırlama, belgeden daha yeni sayılır.
+        rev = (Date().timeIntervalSince1970 * 1000).rounded()
+        owner = cloud.user?.uid
+        ownerGuest = cloud.user?.isAnonymous ?? false
+        progressExtras = [:]
+        canPush = cloud.user != nil
+        persistLocal()
         SharedStore.shared.snapshot = WidgetSnapshot()
         WidgetCenter.shared.reloadAllTimelines()
     }

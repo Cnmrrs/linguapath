@@ -55,6 +55,7 @@ targets:
       properties:
         com.apple.security.application-groups: [group.com.linguapath.app]
         com.apple.developer.family-controls: true
+        com.apple.developer.applesignin: [Default]
     dependencies:
       - target: LinguaWidgets
       - target: LessonLockMonitor

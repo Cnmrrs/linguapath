@@ -40,11 +40,20 @@
   --flame: #ff7a1a;                    /* yalnızca ikon */
   --gem: #0a84ff;                      /* yalnızca ikon */
 
-  /* İşlev katmanı malzemesi (Liquid Glass yaklaşımı) */
-  --glass-bg: rgba(250, 250, 252, 0.72);
-  --glass-border: rgba(255, 255, 255, 0.6);
-  --glass-shadow: 0 8px 28px rgba(0, 0, 0, 0.12);
-  --glass-blur: blur(24px) saturate(1.4);
+  /* Liquid Glass — yalnızca işlev katmanı (liquid-glass.md › The two layers).
+     Varsayılan değişken Normal (regular). Şeffaf (clear) ve Tonlu (tinted) aşağıda. */
+  --g-tint: 255, 255, 255;
+  --g-alpha: 0.52;
+  --g-blur: 14px;
+  --g-sat: 1.8;
+  --g-bright: 1.04;
+  --g-rim: rgba(255, 255, 255, 0.95);
+  --g-rim-2: rgba(255, 255, 255, 0.4);
+  --g-glow: 0.55;
+  --g-shadow: 0 12px 32px rgba(0, 0, 0, 0.1), 0 2px 6px rgba(0, 0, 0, 0.06);
+  --g-pill: rgba(0, 0, 0, 0.06);
+  --apple-bg: #000; --apple-fg: #fff;
+  --danger-fill: #d70015;
 
   /* Ölçüler (skill önerisi) */
   --r-sm: 10px; --r-md: 14px; --r-lg: 22px;
@@ -53,8 +62,8 @@
   --safe-t: env(safe-area-inset-top, 0px);
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark;
     --bg-grouped: #000000;
     --bg-cell: #1c1c1e;
     --bg-cell-pressed: #2c2c2e;
@@ -75,11 +84,56 @@
     --green-fill: #1a7f4b;
     --red: #ff6961;
     --orange: #ffb340;
-    --glass-bg: rgba(30, 30, 32, 0.7);
-    --glass-border: rgba(255, 255, 255, 0.1);
-    --glass-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+    --g-tint: 30, 30, 32;
+    --g-alpha: 0.5;
+    --g-bright: 1;
+    --g-rim: rgba(255, 255, 255, 0.32);
+    --g-rim-2: rgba(255, 255, 255, 0.1);
+    --g-glow: 0.18;
+    --g-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+    --g-pill: rgba(255, 255, 255, 0.12);
+    --apple-bg: #fff; --apple-fg: #000;
+  }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg-grouped: #000000;
+    --bg-cell: #1c1c1e;
+    --bg-cell-pressed: #2c2c2e;
+    --label: #ffffff;
+    --label-2: rgba(235, 235, 245, 0.6); /* hücrede 5.95:1 */
+    --label-4: rgba(235, 235, 245, 0.16);
+    --separator: rgba(84, 84, 88, 0.6);
+    --fill: rgba(120, 120, 128, 0.36);
+    --fill-2: rgba(120, 120, 128, 0.24);
+    --switch-off: #39393d;
+    --segment-track: rgba(118, 118, 128, 0.24);
+    --segment-selected: #636366;
+    --accent: #7d7aff;
+    --accent-fill: #5e5ce6;              /* beyaz metin 5.06:1 */
+    --accent-text: #8e8cff;              /* hücrede 5.95:1 */
+    --accent-soft: rgba(125, 122, 255, 0.18);
+    --green: #30d158;
+    --green-fill: #1a7f4b;
+    --red: #ff6961;
+    --orange: #ffb340;
+    --g-tint: 30, 30, 32;
+    --g-alpha: 0.5;
+    --g-bright: 1;
+    --g-rim: rgba(255, 255, 255, 0.32);
+    --g-rim-2: rgba(255, 255, 255, 0.1);
+    --g-glow: 0.18;
+    --g-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+    --g-pill: rgba(255, 255, 255, 0.12);
+    --apple-bg: #fff; --apple-fg: #000;
   }
 }
+/* Cam görünümü (Ayarlar › Görünüm). iOS 26.1'deki Şeffaf/Tonlu seçeneğinin web karşılığı. */
+:root[data-glass="clear"] { --g-alpha: 0.14; --g-blur: 4px; --g-sat: 1.6; --g-glow: 0.35; }
+:root[data-glass="tinted"] { --g-alpha: 0.86; --g-blur: 30px; --g-sat: 1.2; --g-glow: 0.25; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"])[data-glass="clear"] { --g-alpha: 0.2; --g-glow: 0.12; }
+}
+:root[data-theme="dark"][data-glass="clear"] { --g-alpha: 0.2; --g-glow: 0.12; }
 
 /* ---------- Temel ---------- */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -138,13 +192,44 @@ b { font-weight: 600; }
 .surface, .option, .tile, .badge, .word, .input, .stat { background: var(--bg-cell); border-radius: var(--r-md); }
 .card { padding: 16px; margin: 12px 0; border-radius: var(--r-lg); }
 
-/* ---------- İşlev katmanı: cam malzeme (az ve yalnızca yüzen öğelerde) ---------- */
-.tabbar, .bar, #toast, .sheet, .round-btn.bar-btn {
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border);
+/* ---------- İşlev katmanı: Liquid Glass (az ve yalnızca yüzen öğelerde) ----------
+   Katmanlar: arka planı bulanıklaştıran ve doygunlaştıran malzeme, ince renk dolgusu,
+   ışığı yakalayan speküler kenar (::before) ve üstten gelen yumuşak parıltı (::after). */
+.glass, .tabbar, .bar, #toast, .sheet, .round-btn.bar-btn {
+  isolation: isolate;
+  background: rgba(var(--g-tint), var(--g-alpha));
+  -webkit-backdrop-filter: blur(var(--g-blur)) saturate(var(--g-sat)) brightness(var(--g-bright));
+  backdrop-filter: blur(var(--g-blur)) saturate(var(--g-sat)) brightness(var(--g-bright));
 }
-.tabbar, #toast, .sheet { box-shadow: var(--glass-shadow); }
+.glass, .tabbar, #toast, .sheet, .round-btn.bar-btn { box-shadow: var(--g-shadow); }
+.glass, .tabbar, #toast, .round-btn.bar-btn { position: relative; }
+.glass::before, .tabbar::before, #toast::before, .sheet::before, .round-btn.bar-btn::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+  padding: 1px;
+  background: linear-gradient(140deg, var(--g-rim) 0%, transparent 38%, transparent 62%, var(--g-rim-2) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.glass::after, .tabbar::after, #toast::after, .sheet::after, .round-btn.bar-btn::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+  background: radial-gradient(120% 90% at 25% -10%, rgba(255, 255, 255, var(--g-glow)), transparent 55%);
+}
+.bar { box-shadow: inset 0 -0.5px 0 var(--separator); }
+.composer.bar { box-shadow: inset 0 0.5px 0 var(--separator); }
+/* Kırılma (lens) efekti: yalnızca SVG backdrop filtresini çizebilen tarayıcılarda (Chromium) */
+:root[data-refract="on"] .tabbar, :root[data-refract="on"] .round-btn.bar-btn, :root[data-refract="on"] .glass.lens {
+  backdrop-filter: url(#lg-lens) blur(var(--g-blur)) saturate(var(--g-sat)) brightness(var(--g-bright));
+}
+/* Dokununca büyüyüp parlar (Glass.interactive karşılığı); yay, sıçramasız */
+.round-btn.bar-btn, .tabbar button { transition: transform .35s var(--ease); }
+.round-btn.bar-btn:active { transform: scale(1.08); }
+.round-btn.bar-btn:active::after { --g-glow: 0.8; }
+
+/* Kaydırma kenarı efekti (layout.md › Visual hierarchy): içerik çubuğa çarpmaz, solarak bulanıklaşır */
+.edge-top, .edge-bottom { position: fixed; left: 0; right: 0; pointer-events: none; z-index: 15;
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.edge-top { top: 0; height: calc(var(--safe-t) + 18px); -webkit-mask-image: linear-gradient(#000 35%, transparent); mask-image: linear-gradient(#000 35%, transparent); }
+.edge-bottom { bottom: 0; height: calc(var(--tab-h) + var(--safe-b) + 34px); -webkit-mask-image: linear-gradient(transparent, #000 65%); mask-image: linear-gradient(transparent, #000 65%); }
 
 /* ---------- Düğmeler (buttons.md › Style) ---------- */
 .btn {
@@ -158,13 +243,11 @@ b { font-weight: 600; }
 .btn-primary:active:not(:disabled) { filter: brightness(0.9); }
 .btn-secondary { background: var(--accent-soft); color: var(--accent-text); }
 .btn-plain { color: var(--accent-text); background: transparent; }
-.btn-apple { background: #000; color: #fff; }
-@media (prefers-color-scheme: dark) { .btn-apple { background: #fff; color: #000; } }
+.btn-apple { background: var(--apple-bg); color: var(--apple-fg); }
 .auth-actions .btn-secondary { background: var(--bg-cell); color: var(--label); }
 .btn-light { background: #fff; color: #000; min-height: 44px; width: auto; border-radius: 22px; margin: 0; padding: 0 20px; }
 .btn-good { background: var(--green-fill); color: #fff; }
-.btn-bad { background: var(--red); color: #fff; }
-@media (prefers-color-scheme: dark) { .btn-bad { background: #d70015; } }
+.btn-bad { background: var(--danger-fill); color: #fff; }
 .link { color: var(--accent-text); font-size: 0.9375rem; display: inline-flex; align-items: center; gap: 2px; text-decoration: none; min-height: 44px; padding: 0 4px; }
 .link b { font-weight: 600; }
 .back-link { color: var(--accent-text); display: flex; align-items: center; gap: 2px; font-size: 1.0625rem; margin: 0 0 4px -8px; min-height: 44px; padding: 0 8px; }
@@ -372,13 +455,27 @@ label.cell { cursor: pointer; }
 .badge.on .medal, .banner .medal { background: #ffd66b; }
 .banner .medal { width: 36px; height: 36px; font-size: 1.125rem; margin: 0; }
 
-/* ---------- Sekme çubuğu (tab-bars.md › Phone): içeriğin üstünde yüzer, cam zemin ---------- */
+/* ---------- Sekme çubuğu (tab-bars.md › Phone): içeriğin üstünde yüzen cam kapsül ----------
+   Seçili sekmeyi bir cam damlası (.pill) gösterir; sekme değişince yayla kayar, basılıyken büyür. */
 .tabbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-b) + 10px); z-index: 30;
-  display: flex; padding: 4px; border-radius: 32px; width: min(420px, calc(100% - 24px)); }
-.tabbar button { flex: 1; min-height: 56px; border-radius: 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--label); }
+  display: flex; padding: 4px; border-radius: 34px; width: min(420px, calc(100% - 24px)); }
+.tabbar .pill { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / var(--n, 4)); border-radius: 30px;
+  background: var(--g-pill); box-shadow: inset 0 0.5px 0 var(--g-rim), inset 0 0 0 0.5px var(--g-rim-2);
+  transform: translateX(calc(var(--i, 0) * 100%)); transition: transform .5s var(--ease), scale .35s var(--ease); pointer-events: none; }
+.tabbar:active .pill { scale: 1.06 1.1; }
+.tabbar button { position: relative; flex: 1; min-height: 56px; border-radius: 30px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--label); }
 .tabbar small { font-size: 0.6875rem; font-weight: 500; }
-.tabbar button.on { color: var(--accent-text); background: var(--fill-2); }
+.tabbar button.on { color: var(--accent-text); }
 .tabbar button.on small { font-weight: 600; }
+
+/* Ayarlar › Görünüm: canlı cam önizlemesi (renkli içerik üstünde sürüklenebilir cam kapsül) */
+.glass-preview { position: relative; height: 150px; user-select: none; -webkit-user-select: none; border-radius: var(--r-lg); overflow: hidden; margin: 8px 0; touch-action: none;
+  background: linear-gradient(120deg, #c4472b 0 22%, #2f6fdb 22% 46%, #17784f 46% 72%, #7a4fd6 72%); }
+.glass-preview .gp-text { position: absolute; inset: 16px; color: #fff; font-size: 1.375rem; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
+.glass-preview .gp-text small { display: block; font-size: 0.9375rem; font-weight: 400; opacity: .92; margin-top: 4px; }
+.glass-preview .glass { position: absolute; left: 0; top: 0; width: 132px; height: 56px; border-radius: 28px; display: flex; align-items: center; justify-content: center; gap: 6px;
+  font-weight: 600; color: var(--label); cursor: grab; will-change: transform; touch-action: none; }
+.glass-preview .glass:active { cursor: grabbing; }
 
 /* ---------- Bildirim ---------- */
 #toast { position: fixed; top: calc(var(--safe-t) + 8px); left: 50%; transform: translate(-50%, -150%); z-index: 100; max-width: min(92vw, 460px);
@@ -411,8 +508,7 @@ label.cell { cursor: pointer; }
 .word.ghost { background: var(--fill-2); box-shadow: none; color: transparent; display: inline-flex; align-items: center; }
 .listen { display: flex; align-items: center; justify-content: center; gap: 16px; margin: 28px 0 24px; }
 .mic-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 16px 0; }
-.mic { width: 88px; height: 88px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: var(--red); }
-@media (prefers-color-scheme: dark) { .mic { background: #d70015; } }
+.mic { width: 88px; height: 88px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: var(--danger-fill); }
 .mic:active { transform: scale(0.95); }
 .mic.rec { animation: pulse 1.4s infinite; }
 .mic:disabled { opacity: 0.4; }
@@ -474,11 +570,12 @@ label.cell { cursor: pointer; }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .tabbar, .bar, #toast, .sheet, .round-btn.bar-btn { background: var(--bg-cell); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .glass, .tabbar, .bar, #toast, .sheet, .round-btn.bar-btn { background: var(--bg-cell) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  .glass::after, .tabbar::after, #toast::after, .sheet::after, .round-btn.bar-btn::after, .edge-top, .edge-bottom { display: none; }
 }
 @media (prefers-contrast: more) {
   :root { --label-2: rgba(60, 60, 67, 0.9); --separator: rgba(60, 60, 67, 0.5); }
-  .tabbar, .bar, #toast, .sheet { background: var(--bg-cell); border-color: var(--separator); }
+  .glass, .tabbar, .bar, #toast, .sheet, .round-btn.bar-btn { background: var(--bg-cell) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; box-shadow: inset 0 0 0 1px var(--separator); }
   .surface, .option, .tile, .stat, .badge, .word, .input { box-shadow: inset 0 0 0 1px var(--separator); }
 }
 @media (prefers-contrast: more) and (prefers-color-scheme: dark) {

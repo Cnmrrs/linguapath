@@ -50,7 +50,7 @@ struct LessonView: View {
     private var introView: some View {
         VStack(spacing: 0) {
             HStack {
-                Button { dismiss() } label: { CircleIcon(systemName: "xmark") }
+                Button { dismiss() } label: { GlassCircleIcon(systemName: "xmark") }
                     .accessibilityLabel(T("Kapat", "Close"))
                 Spacer()
             }
@@ -88,11 +88,13 @@ struct LessonView: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 20)
+                .padding(.bottom, 16)
             }
-
-            Button(T("Başla", "Start")) { vm.begin(app: app) }
-                .buttonStyle(PrimaryButtonStyle())
-                .padding(16)
+            .floatingBottomBar {
+                Button(T("Başla", "Start")) { vm.begin(app: app) }
+                    .buttonStyle(GlassProminentButtonStyle())
+                    .padding(.horizontal, 16).padding(.bottom, 8)
+            }
         }
     }
 
@@ -101,7 +103,7 @@ struct LessonView: View {
     private var exerciseView: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
-                Button { confirmQuit = true } label: { CircleIcon(systemName: "xmark") }
+                Button { confirmQuit = true } label: { GlassCircleIcon(systemName: "xmark") }
                     .accessibilityLabel(T("Kapat", "Close"))
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
@@ -123,6 +125,7 @@ struct LessonView: View {
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
+            .glassGroup()
             .animation(.spring(response: 0.3, dampingFraction: 1), value: vm.combo)
 
             ScrollView {
@@ -136,8 +139,7 @@ struct LessonView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .animation(.easeInOut(duration: 0.3), value: vm.index)
-
-            bottomPanel
+            .floatingBottomBar { bottomPanel }
         }
         .confirmationDialog(T("Dersten çıkmak istiyor musun? İlerlemen kaydedilmeyecek.", "Quit the lesson? Your progress won't be saved."),
                             isPresented: $confirmQuit, titleVisibility: .visible) {
@@ -162,9 +164,9 @@ struct LessonView: View {
                     Text(vm.current?.type == .grammarTip ? T("Anladım", "Got It") : T("Kontrol et", "Check"))
                 }
             }
-            .buttonStyle(PrimaryButtonStyle())
+            .buttonStyle(GlassProminentButtonStyle())
             .disabled(!vm.canCheck || vm.checkState == .checking)
-            .padding(16)
+            .padding(.horizontal, 16).padding(.bottom, 8)
         case .done(let result):
             FeedbackPanel(result: result, target: target) {
                 withAnimation { vm.next(app: app) }
@@ -229,12 +231,12 @@ struct FeedbackPanel: View {
             .fixedSize(horizontal: false, vertical: true)
 
             Button(T("Devam", "Continue"), action: onContinue)
-                .buttonStyle(PrimaryButtonStyle(color: fill))
+                .buttonStyle(GlassProminentButtonStyle(color: fill))
         }
         .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 12)
-        // İşlev katmanı: alttan gelen sayfa, cam malzeme
-        .background(.regularMaterial, in: UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous))
-        .shadow(color: .black.opacity(0.12), radius: 20, y: -4)
+        // İşlev katmanı: alttan gelen cam panel (sheets.md, liquid-glass.md)
+        .liquidGlass(RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .padding(.horizontal, 8).padding(.bottom, 4)
         .accessibilityElement(children: .contain)
     }
 }

@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
 struct RootView: View {
     @Environment(AppState.self) private var app
+    @AppStorage(AppearancePrefs.themeKey) private var theme = AppTheme.system.rawValue
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
 
@@ -51,6 +52,8 @@ struct RootView: View {
         }
         .id(app.profile?.appLanguage ?? SharedStore.shared.appLanguage)
         .tint(.brand)
+        .preferredColorScheme(AppTheme(rawValue: theme)?.colorScheme)
+        .task { await app.startCloud() }
         .onChange(of: scenePhase) { _, phase in app.handleScenePhase(phase) }
         .onChange(of: router.pending) { _, route in handle(route) }
         .onAppear { handle(router.pending) }
@@ -96,5 +99,6 @@ struct MainTabView: View {
                 .tag(AppState.Tab.settings)
         }
         .tint(Color.brand)
+        .minimizingTabBar()
     }
 }

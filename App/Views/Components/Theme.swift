@@ -227,8 +227,7 @@ struct ToastView: View {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
-                .background(.regularMaterial, in: Capsule())
-                .shadow(color: .black.opacity(0.12), radius: 14, y: 6)
+                .liquidGlass(Capsule())
                 .padding(.top, 8)
                 .padding(.horizontal)
                 .transition(.move(edge: .top).combined(with: .opacity))
@@ -312,5 +311,172 @@ struct SpeakButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(slow ? T("Yavaş dinle", "Listen slowly") : T("Dinle", "Listen"))
+    }
+}
+
+// MARK: - Görünüm tercihleri
+
+enum AppearancePrefs {
+    static let themeKey = "lp-theme"
+    static let glassKey = "lp-glass"
+}
+
+enum AppTheme: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .system: return T("Otomatik", "Automatic")
+        case .light: return T("Açık", "Light")
+        case .dark: return T("Koyu", "Dark")
+        }
+    }
+    var icon: String {
+        switch self {
+        case .system: return "circle.lefthalf.filled"
+        case .light: return "sun.max"
+        case .dark: return "moon"
+        }
+    }
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+/// Uygulamanın kendi cam öğelerinin görünümü (iOS 26.1'deki Şeffaf/Tonlu seçeneğiyle aynı fikir).
+enum GlassStyle: String, CaseIterable, Identifiable {
+    case clear, regular, tinted
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .clear: return T("Şeffaf", "Clear")
+        case .regular: return T("Normal", "Regular")
+        case .tinted: return T("Tonlu", "Tinted")
+        }
+    }
+    var fallbackMaterial: Material {
+        switch self {
+        case .clear: return .ultraThinMaterial
+        case .regular: return .regularMaterial
+        case .tinted: return .thickMaterial
+        }
+    }
+}
+
+// MARK: - Liquid Glass
+// iOS 26: gerçek Liquid Glass (glassEffect). Daha eski iOS: sistem malzemesi + ışık kenarı.
+// Yalnızca işlev katmanında (yüzen düğmeler, alt eylem çubuğu, paneller) kullanılır (liquid-glass.md).
+
+struct LiquidGlassModifier<S: Shape>: ViewModifier {
+    var shape: S
+    var interactive = false
+    var tint: Color? = nil
+    @AppStorage(AppearancePrefs.glassKey) private var styleRaw = GlassStyle.regular.rawValue
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var style: GlassStyle { GlassStyle(rawValue: styleRaw) ?? .regular }
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(glass, in: shape)
+        } else {
+            content
+                .background {
+                    if let tint {
+                        shape.fill(tint)
+                    } else if reduceTransparency {
+                        shape.fill(Color(.secondarySystemGroupedBackground))
+                    } else {
+                        shape.fill(style.fallbackMaterial)
+                    }
+                }
+                .overlay {
+                    shape.stroke(LinearGradient(colors: [.white.opacity(colorScheme == .dark ? 0.35 : 0.9), .clear, .white.opacity(0.25)],
+                                                startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                }
+                .shadow(color: .black.opacity(0.12), radius: 16, y: 6)
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private var glass: Glass {
+        var g: Glass = style == .clear ? .clear : .regular
+        if let tint {
+            g = g.tint(tint)
+        } else if style == .tinted {
+            g = g.tint(Color(.systemBackground).opacity(0.55))
+        }
+        if interactive { g = g.interactive() }
+        return g
+    }
+}
+
+extension View {
+    func liquidGlass<S: Shape>(_ shape: S, interactive: Bool = false, tint: Color? = nil) -> some View {
+        modifier(LiquidGlassModifier(shape: shape, interactive: interactive, tint: tint))
+    }
+
+    /// Yüzen öğeleri birlikte gruplar: iOS 26'da yakın cam şekilleri birbirine akar.
+    @ViewBuilder func glassGroup(spacing: CGFloat = 12) -> some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) { self }
+        } else {
+            self
+        }
+    }
+
+    /// iOS 26: aşağı kaydırınca sekme çubuğu küçülür.
+    @ViewBuilder func minimizingTabBar() -> some View {
+        if #available(iOS 26.0, *) {
+            self.tabBarMinimizeBehavior(.onScrollDown)
+        } else {
+            self
+        }
+    }
+
+    /// Alt kenara yüzen çubuk: iOS 26'da kaydırma kenarı efektiyle (içerik altından akar).
+    @ViewBuilder func floatingBottomBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+        if #available(iOS 26.0, *) {
+            self.safeAreaBar(edge: .bottom) { bar() }
+        } else {
+            self.safeAreaInset(edge: .bottom) { bar() }
+        }
+    }
+}
+
+/// Yüzen ana eylem (alt çubuktaki Kontrol et / Devam): renkli cam kapsül, beyaz metin.
+/// Renk yalnızca bu tek öne çıkan eylemde (liquid-glass.md › Color on glass).
+struct GlassProminentButtonStyle: ButtonStyle {
+    var color: Color = .accentFill
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .padding(.horizontal, 16)
+            .liquidGlass(Capsule(), interactive: true, tint: isEnabled ? color : Color.gray.opacity(0.6))
+            .opacity(isEnabled ? 1 : 0.55)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 1), value: configuration.isPressed)
+    }
+}
+
+/// Yüzen yuvarlak ikon düğmesi (kapat, geri, mikrofon): 44pt cam daire.
+struct GlassCircleIcon: View {
+    var systemName: String
+    var tint: Color? = nil
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(tint == nil ? Color.primary : Color.white)
+            .frame(width: 44, height: 44)
+            .liquidGlass(Circle(), interactive: true, tint: tint)
     }
 }

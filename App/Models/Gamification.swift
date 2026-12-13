@@ -155,3 +155,27 @@ enum MotivationLibrary {
         return T("Zor bir dersti ama bıraktın mı? Hayır! Yarın daha kolay gelecek. 🔥", "Tough one, but did you quit? No! It'll feel easier tomorrow. 🔥")
     }
 }
+
+// MARK: - Esnek çözümleme (web belgesinde eksik alanlar olabilir)
+
+extension DayLog {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(xp: c.value(.xp, 0), seconds: c.value(.seconds, 0), lessons: c.value(.lessons, 0))
+    }
+}
+
+extension LearningProgress {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        totalXP = c.value(.totalXP, 0); gems = c.value(.gems, 50); streak = c.value(.streak, 0)
+        bestStreak = c.value(.bestStreak, 0); lastGoalDay = c.value(.lastGoalDay, String?.none)
+        streakFreezes = c.value(.streakFreezes, 1); days = c.value(.days, [String: DayLog]())
+        achievements = c.value(.achievements, [String]()); recentMistakes = c.value(.recentMistakes, [String]())
+        tutorMessages = c.value(.tutorMessages, 0); writingsDone = c.value(.writingsDone, 0)
+        speakingDone = c.value(.speakingDone, 0); perfectLessons = c.value(.perfectLessons, 0)
+        lessonsCompleted = c.value(.lessonsCompleted, 0); motivationDay = c.value(.motivationDay, String?.none)
+        motivationText = c.value(.motivationText, String?.none)
+    }
+}

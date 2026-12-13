@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 // MARK: - Kullanıcı profili
 
@@ -310,5 +311,82 @@ struct TutorScenario: Identifiable, Hashable {
                 .init(id: "dreams", emoji: "🌟", title: T("Hayaller & planlar", "Dreams & plans"), setup: "You talk about the learner's dreams, plans and goals.")
             ]
         }
+    }
+}
+
+// MARK: - Esnek çözümleme (web sürümüyle aynı Firestore belgesini paylaşmak için)
+// Web eksik alan gönderebilir ve kimlikleri UUID olmayabilir; bu yüzden her alan isteğe bağlı okunur.
+
+
+extension KeyedDecodingContainer {
+    func flexibleUUID(_ key: Key) -> UUID {
+        guard let raw = try? decodeIfPresent(String.self, forKey: key) else { return UUID() }
+        if let id = UUID(uuidString: raw) { return id }
+        // UUID olmayan kimlikten (ör. web'in eski kısa kimlikleri) her seferinde aynı UUID'yi türet
+        var bytes = Array(SHA256.hash(data: Data(raw.utf8)).prefix(16))
+        bytes[6] = (bytes[6] & 0x0F) | 0x50
+        bytes[8] = (bytes[8] & 0x3F) | 0x80
+        return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                           bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
+    }
+    func value<T: Decodable>(_ key: Key, _ fallback: T) -> T {
+        (try? decodeIfPresent(T.self, forKey: key)) ?? fallback
+    }
+}
+
+extension UserProfile {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let app = c.value(.appLanguage, AppLanguage.turkish)
+        self.init(name: c.value(.name, ""),
+                  appLanguage: app,
+                  target: c.value(.target, app.learnableLanguages.first ?? .english),
+                  goal: c.value(.goal, LearningGoal.personal),
+                  goalDetails: c.value(.goalDetails, ""),
+                  skills: ((try? c.decodeIfPresent([String].self, forKey: .skills)) ?? nil)?.compactMap(Skill.init(rawValue:)) ?? Skill.allCases,
+                  level: c.value(.level, ProficiencyLevel.beginner),
+                  dailyMinutes: c.value(.dailyMinutes, 10),
+                  reminderHour: c.value(.reminderHour, 19),
+                  reminderMinute: c.value(.reminderMinute, 0),
+                  aiProvider: c.value(.aiProvider, AIProviderKind.claude),
+                  aiModel: c.value(.aiModel, AIProviderKind.claude.defaultModel))
+    }
+}
+
+extension StudyPlan {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(title: c.value(.title, ""), summary: c.value(.summary, ""),
+                  weeklyFocus: c.value(.weeklyFocus, [String]()), units: c.value(.units, [PlanUnit]()))
+        // Web: Unix milisaniye. Eski yerel dosya: referans tarihinden saniye.
+        if let n = try? c.decodeIfPresent(Double.self, forKey: .createdAt) {
+            createdAt = n > 100_000_000_000 ? Date(timeIntervalSince1970: n / 1000) : Date(timeIntervalSinceReferenceDate: n)
+        }
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(title, forKey: .title)
+        try c.encode(summary, forKey: .summary)
+        try c.encode(weeklyFocus, forKey: .weeklyFocus)
+        try c.encode(units, forKey: .units)
+        try c.encode((createdAt.timeIntervalSince1970 * 1000).rounded(), forKey: .createdAt)
+    }
+}
+
+extension PlanUnit {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: c.flexibleUUID(.id), title: c.value(.title, ""), description: c.value(.description, ""),
+                  lessons: c.value(.lessons, [LessonSpec]()))
+    }
+}
+
+extension LessonSpec {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: c.flexibleUUID(.id), title: c.value(.title, ""), skill: c.value(.skill, Skill.reading),
+                  topic: c.value(.topic, ""), objectives: c.value(.objectives, [String]()),
+                  estimatedMinutes: c.value(.estimatedMinutes, 5), completed: c.value(.completed, false),
+                  bestScore: c.value(.bestScore, Int?.none), isAdHoc: c.value(.isAdHoc, false))
     }
 }

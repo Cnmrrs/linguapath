@@ -56,8 +56,8 @@ struct TutorChatView: View {
                 .onChange(of: isThinking) { _, thinking in
                     if thinking { withAnimation { proxy.scrollTo("typing", anchor: .bottom) } }
                 }
+                .floatingBottomBar { inputBar }
             }
-            inputBar
         }
         .navigationTitle("\(scenario.emoji) \(scenario.title)")
         .navigationBarTitleDisplayMode(.inline)
@@ -135,11 +135,8 @@ struct TutorChatView: View {
             Button {
                 Task { await recognizer.toggle(locale: target.speechLocale) }
             } label: {
-                Image(systemName: recognizer.isRecording ? "stop.fill" : "mic.fill")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(recognizer.isRecording ? Color.white : Color.primary)
-                    .frame(width: 44, height: 44)
-                    .background(recognizer.isRecording ? Color.dangerFill : Color.fill2, in: Circle())
+                GlassCircleIcon(systemName: recognizer.isRecording ? "stop.fill" : "mic.fill",
+                                tint: recognizer.isRecording ? Color.dangerFill : nil)
                     .symbolEffect(.pulse, isActive: recognizer.isRecording)
             }
             .accessibilityLabel(T("Mikrofon", "Microphone"))
@@ -163,12 +160,11 @@ struct TutorChatView: View {
                 .accessibilityLabel(T("Gönder", "Send"))
             }
             .frame(minHeight: 44)
-            .background(Color.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color(.separator), lineWidth: 0.5))
+            .liquidGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(.bar)
+        .glassGroup()
     }
 
     private func send() async {
