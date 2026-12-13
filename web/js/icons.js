@@ -51,6 +51,13 @@ const P = {
   bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z"/>',
   wand: '<path d="m3 21 12-12M14 4l1-2 1 2 2 1-2 1-1 2-1-2-2-1 2-1ZM19 10l.7-1.3L21 8l-1.3-.7L19 6l-.7 1.3L17 8l1.3.7L19 10Z"/>',
   phone: '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>',
+  // Seçili sekme için dolu semboller (SF Symbols .fill)
+  houseFill: '<path d="M12 2.6 2.4 10.8a1 1 0 0 0 1.3 1.5l.8-.7V20a1.5 1.5 0 0 0 1.5 1.5H10v-6h4v6h4a1.5 1.5 0 0 0 1.5-1.5v-8.4l.8.7a1 1 0 0 0 1.3-1.5Z" fill="currentColor" stroke="none"/>',
+  chatFill: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12Z" fill="currentColor"/>',
+  chartFill: '<rect x="3.5" y="10" width="4" height="11" rx="1.4" fill="currentColor" stroke="none"/><rect x="10" y="3" width="4" height="18" rx="1.4" fill="currentColor" stroke="none"/><rect x="16.5" y="13" width="4" height="8" rx="1.4" fill="currentColor" stroke="none"/>',
+  gearFill: '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="M10.3 2h3.4l.6 2.7 1.8.8 2.4-1.5 2.4 2.4-1.5 2.4.8 1.8 2.7.6v3.4l-2.7.6-.8 1.8 1.5 2.4-2.4 2.4-2.4-1.5-1.8.8-.6 2.7h-3.4l-.6-2.7-1.8-.8-2.4 1.5-2.4-2.4 1.5-2.4-.8-1.8L1.5 13.7v-3.4l2.7-.6.8-1.8-1.5-2.4 2.4-2.4 2.4 1.5 1.8-.8ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Z"/>',
+  info: '<circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="M12 11v6M12 7.5v.1" stroke="#fff" stroke-width="2.2"/>',
+  minus: '<path d="M5 12h14"/>',
   // Amaç ikonları
   plane: '<path d="M10.5 13.5 3 11l1.5-1.5 8 .5 4-4.5a2.1 2.1 0 0 1 3 3L15 13l.5 8L14 22.5l-2.5-7.5M7 17l-3 .5L3 16l3-1"/>',
   briefcase: '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>',
