@@ -29,7 +29,7 @@ Amacına göre şekillenen, yapay zekâ destekli kişisel dil öğrenme uygulama
 - Veriler ve API anahtarı yalnızca o tarayıcının `localStorage`'ında durur; Ayarlar'dan dışa/içe aktarılabilir
 - Web'de **olmayanlar:** widget'lar, Siri, Canlı Etkinlikler, uygulama kısıtlama, bildirimler
 
-**Yayınlama:** repo ayarlarında *Settings → Pages → Build and deployment → Source: GitHub Actions* seç. `web/` her değiştiğinde `.github/workflows/pages.yml` siteyi `https://<kullanıcı>.github.io/<repo>/` adresine yükler.
+**Yayınlama:** repo ayarlarında *Settings → Pages → Deploy from a branch → main / (root)*. Kökteki `index.html` ziyaretçiyi `web/` klasörüne yönlendirir; site `https://<kullanıcı>.github.io/<repo>/` adresinde açılır.
 
 **Yerelde denemek:** `cd web && python3 -m http.server 8000` → http://localhost:8000
 

@@ -3,7 +3,7 @@ name: Build IPA
 on:
   push:
     branches: [main]
-    paths-ignore: ['web/**', '.github/workflows/pages.yml', '**.md']
+    paths-ignore: ['web/**', 'index.html', '.nojekyll', '**.md']
   workflow_dispatch:
 
 jobs:
