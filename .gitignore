@@ -4,3 +4,6 @@ DerivedData/
 *.ipa
 .DS_Store
 xcuserdata/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log

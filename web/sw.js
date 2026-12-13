@@ -1,6 +1,6 @@
 // Uygulama kabuğunu önbelleğe alır; yapay zekâ istekleri (başka alan adları) hiç önbelleğe alınmaz.
-const CACHE = 'linguapath-v1';
-const SHELL = ['./', './index.html', './styles.css', './js/app.js', './js/ai.js', './js/data.js', './js/i18n.js',
+const CACHE = 'linguapath-v2';
+const SHELL = ['./', './index.html', './styles.css', './js/app.js', './js/ai.js', './js/data.js', './js/i18n.js', './js/icons.js', './js/cloud.js', './js/firebase-config.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-180.png'];
 
 self.addEventListener('install', e => {

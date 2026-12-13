@@ -26,7 +26,10 @@ Amacına göre şekillenen, yapay zekâ destekli kişisel dil öğrenme uygulama
 - Aynı onboarding, kişisel plan, 9 alıştırma türü, sohbet partneri, seri/XP/rozetler, mağaza, Türkçe/İngilizce arayüz
 - Telefona **Ana Ekrana Ekle** ile uygulama gibi kurulur (PWA, çevrimdışı açılır)
 - Ses: tarayıcının konuşma sentezi ve konuşma tanıması (Chrome/Edge/Safari). Desteklenmeyen tarayıcıda konuşma alıştırmaları yazılı cevaplanır
-- Veriler ve API anahtarı yalnızca o tarayıcının `localStorage`'ında durur; Ayarlar'dan dışa/içe aktarılabilir
+- **Hesaplar (Firebase):** Google, Apple veya e-posta ile giriş; ya da hesap açmadan misafir olarak devam et (sonradan veri kaybetmeden hesaba yükseltilir)
+- Profil, plan, ilerleme, ders/sohbet geçmişi ve (isteğe bağlı) API anahtarı Firestore'da saklanır, cihazlar arasında canlı eşitlenir. Kurulum: [FIREBASE_SETUP.md](FIREBASE_SETUP.md)
+- Firebase yapılandırılmadıysa uygulama yerel modda çalışır (veriler tarayıcıda)
+- Apple tarzı sade "liquid glass" tasarım, açık/koyu mod
 - Web'de **olmayanlar:** widget'lar, Siri, Canlı Etkinlikler, uygulama kısıtlama, bildirimler
 
 **Yayınlama:** repo ayarlarında *Settings → Pages → Deploy from a branch → main / (root)*. Kökteki `index.html` ziyaretçiyi `web/` klasörüne yönlendirir; site `https://<kullanıcı>.github.io/<repo>/` adresinde açılır.
