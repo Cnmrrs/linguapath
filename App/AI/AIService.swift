@@ -64,7 +64,7 @@ final class AIService {
         let user = """
         \(profileContext(p))
 
-        TASK: Build a personalized study plan: 4 units × 5 lessons (20 lessons), from easiest to hardest, matched to the learner's level.
+        TASK: Build a personalized study plan: 2 units × 5 lessons (10 lessons), from easiest to hardest, matched to the learner's level. (More units are added later as they progress.)
         RULES:
         - Every lesson must directly serve the learner's reason for learning, using realistic situations they will actually face.
         - Each lesson has exactly one "skill" chosen ONLY from: \(p.skills.map(\.rawValue).joined(separator: ", ")). Distribute lessons across these skills and vary them so consecutive lessons differ when possible.
@@ -78,7 +78,7 @@ final class AIService {
         JSON schema:
         \(planSchema)
         """
-        let text = try await client(p).complete(system: system, messages: [AIMessage(role: .user, content: user)], expectJSON: true, maxTokens: 8000)
+        let text = try await client(p).complete(system: system, messages: [AIMessage(role: .user, content: user)], expectJSON: true, maxTokens: 4000)
         let dto = try JSONExtractor.decode(PlanDTO.self, from: text)
         let plan = dto.toPlan(profile: p)
         guard !plan.units.isEmpty else { throw AIError.emptyResponse }
@@ -124,7 +124,7 @@ final class AIService {
         let ui = p.appLanguage.englishName
         let tl = p.target.englishName
         let beginner = p.level == .beginner || p.level == .a1
-        let count = min(16, max(8, Int(Double(spec.estimatedMinutes) * (beginner ? 1.1 : 0.8))))
+        let count = min(12, max(7, Int(Double(spec.estimatedMinutes) * (beginner ? 1.0 : 0.7))))
         let alphabet = p.target.usesCyrillic && "\(spec.topic) \(spec.title)".range(of: "alphabet|letter", options: [.regularExpression, .caseInsensitive]) != nil
         let notTaughtTail = beginner ? "" : " or that a learner at this level would not already know"
         let functionWords = beginner ? " (plus the very simplest function words, which must also be taught first)" : ""
@@ -162,7 +162,7 @@ final class AIService {
         Return JSON:
         {
           "intro": "1-2 motivating sentences in \(ui) linking this lesson to the learner's goal",
-          "vocabulary": [{"word": "\(tl) word/phrase", "meaning": "\(ui) meaning", "example": "short \(tl) example"}],   // 4-6 items
+          "vocabulary": [{"word": "\(tl) word/phrase", "meaning": "\(ui) meaning", "example": "short \(tl) example"}],   // 3-5 items; keep every text short so it loads fast
           "exercises": [ ...exactly \(count) objects... ]
         }
 
@@ -178,7 +178,7 @@ final class AIService {
         - "speaking": {"type","instruction","prompt": a \(tl) sentence to say aloud, or (B1+) a short question to answer orally,"answer": the sentence itself or a sample answer,"explanation": meaning / pronunciation tip in \(ui)}
         - "writing": {"type","instruction","prompt": writing task in \(ui) (level-appropriate, 2-6 sentences, goal-related),"answer": a model answer in \(tl)}
         """
-        let text = try await client(p).complete(system: system, messages: [AIMessage(role: .user, content: user)], expectJSON: true, maxTokens: 8000)
+        let text = try await client(p).complete(system: system, messages: [AIMessage(role: .user, content: user)], expectJSON: true, maxTokens: 5000)
         let content = try JSONExtractor.decode(LessonContent.self, from: text)
         guard !content.exercises.isEmpty else { throw AIError.emptyResponse }
         return content
@@ -212,7 +212,7 @@ final class AIService {
 
         Return JSON: {"correct": boolean, "score": integer 0-100, "feedback": "short encouraging explanation in \(ui)", "corrected": "corrected \(tl) version or null"}
         """
-        let text = try await client(p).complete(system: system, messages: [AIMessage(role: .user, content: user)], expectJSON: true, maxTokens: 3000)
+        let text = try await client(p).complete(system: system, messages: [AIMessage(role: .user, content: user)], expectJSON: true, maxTokens: 700)
         return try JSONExtractor.decode(AIFeedback.self, from: text)
     }
 
@@ -234,7 +234,7 @@ final class AIService {
         - "correction": if the learner's LAST message contains mistakes, a brief, kind \(ui) note showing the corrected sentence; otherwise null.
         Respond ONLY with JSON: {"reply": string, "translation": string, "correction": string or null}
         """
-        let text = try await client(p).complete(system: system, messages: history, expectJSON: true, maxTokens: 2000)
+        let text = try await client(p).complete(system: system, messages: history, expectJSON: true, maxTokens: 600)
         return try JSONExtractor.decode(TutorTurn.self, from: text)
     }
 
@@ -247,7 +247,7 @@ final class AIService {
         Current streak: \(streak) days. Total XP: \(totalXP). Did they hit the goal yesterday: \(goalMetYesterday ? "yes" : "no").
         Write ONE motivational message (max 2 short sentences, 1-2 emojis) in \(p.appLanguage.englishName) that connects today's practice to their personal goal. You may include one tiny \(p.target.englishName) phrase. Plain text only.
         """
-        let text = try await client(p).complete(system: system, messages: [AIMessage(role: .user, content: user)], expectJSON: false, maxTokens: 1500)
+        let text = try await client(p).complete(system: system, messages: [AIMessage(role: .user, content: user)], expectJSON: false, maxTokens: 300)
         return text.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
     }
 }

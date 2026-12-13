@@ -133,7 +133,8 @@ struct LessonView: View {
 
             ScrollView {
                 if let ex = vm.current {
-                    ExerciseContainer(exercise: ex, target: target, response: $vm.response, locked: vm.checkState != .idle)
+                    ExerciseContainer(exercise: ex, target: target, response: $vm.response, locked: vm.checkState != .idle,
+                                      onSubmit: { if vm.checkState == .idle && vm.canCheck { Task { await vm.check(app: app) } } })
                         .id(ex.id)
                         .padding(.horizontal, 16)
                         .padding(.bottom, 20)
@@ -279,10 +280,8 @@ struct LessonLoadingView: View {
             }
             .accessibilityHidden(true)
             Text(spec.title).font(.title2.bold()).multilineTextAlignment(.center)
-            HStack(spacing: 8) {
-                ProgressView()
-                Text(T("\(flag) Dersin sana özel hazırlanıyor…", "\(flag) Preparing your personal lesson…")).foregroundStyle(.secondary)
-            }
+            Text(T("\(flag) Dersin sana özel hazırlanıyor…", "\(flag) Preparing your personal lesson…")).foregroundStyle(.secondary)
+            TimedProgressBar(estimate: 14)
             Spacer()
             Text(tips[tip]).font(.subheadline).multilineTextAlignment(.leading).foregroundStyle(.secondary)
                 .card()

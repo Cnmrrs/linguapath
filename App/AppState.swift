@@ -30,6 +30,47 @@ final class AppState {
     var isRegeneratingPlan = false
     var toast: String?
 
+    // MARK: - Ders ön yükleme: sıradaki ders arka planda hazırlanır, açınca anında başlar
+    @ObservationIgnored private var lessonCache: [String: LessonContent] = [:]
+    @ObservationIgnored private var lessonTasks: [String: Task<LessonContent, Error>] = [:]
+    @ObservationIgnored private var prefetchTask: Task<Void, Never>?
+
+    private func lessonKey(_ spec: LessonSpec) -> String {
+        "\(profile?.target.rawValue ?? ""):\(profile?.level.rawValue ?? ""):\(profile?.appLanguage.rawValue ?? ""):\(spec.id.uuidString)"
+    }
+
+    /// Önbellekte varsa anında, yoksa (sürüyorsa aynı isteği bekleyerek) dersi getirir.
+    func lessonContent(for spec: LessonSpec) async throws -> LessonContent {
+        let key = lessonKey(spec)
+        if let cached = lessonCache.removeValue(forKey: key) { return cached }
+        return try await lessonTask(for: spec, key: key).value
+    }
+
+    private func lessonTask(for spec: LessonSpec, key: String) -> Task<LessonContent, Error> {
+        if let running = lessonTasks[key] { return running }
+        guard let profile else { return Task { throw AIError.emptyResponse } }
+        let mistakes = progress.recentMistakes
+        let task = Task { try await AIService.shared.generateLesson(spec: spec, profile: profile, mistakes: mistakes) }
+        lessonTasks[key] = task
+        Task { _ = try? await task.value; lessonTasks[key] = nil }
+        return task
+    }
+
+    func prefetchNextLesson(delay: Double = 1.2) {
+        prefetchTask?.cancel()
+        prefetchTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, !Task.isCancelled, let profile = self.profile, AIService.shared.hasKey(for: profile),
+                  let next = self.nextLesson else { return }
+            let key = self.lessonKey(next)
+            guard self.lessonCache[key] == nil, self.lessonTasks[key] == nil else { return }
+            if let content = try? await self.lessonTask(for: next, key: key).value {
+                self.lessonCache[key] = content
+                if self.lessonCache.count > 4, let old = self.lessonCache.keys.first(where: { $0 != key }) { self.lessonCache.removeValue(forKey: old) }
+            }
+        }
+    }
+
     private let fileURL: URL
 
     init() {
@@ -288,6 +329,8 @@ final class AppState {
         self.plans = [:]
         save()
         ScreenTimeManager.shared.reschedule()
+        SoundFX.play(.start)
+        prefetchNextLesson(delay: 0.5)
     }
 
     // MARK: - Çoklu dil
@@ -348,12 +391,14 @@ final class AppState {
         defer { isRegeneratingPlan = false }
         do {
             plan = try await AIService.shared.generatePlan(for: profile)
+            SoundFX.play(.ready)
             toast = T("✨ Yeni kişisel planın hazır!", "✨ Your new personal plan is ready!")
         } catch {
             if replaceOnFailure || plan == nil { plan = PlanFactory.fallbackPlan(for: profile) }
             toast = error.localizedDescription
         }
         save()
+        prefetchNextLesson()
     }
 
     func extendPlan() async {
@@ -365,6 +410,8 @@ final class AppState {
             current.units.append(contentsOf: units)
             plan = current
             save()
+            SoundFX.play(.ready)
+            prefetchNextLesson()
         } catch {
             toast = error.localizedDescription
         }

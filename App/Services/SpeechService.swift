@@ -30,6 +30,20 @@ final class SpeechRecognizer {
     var transcript = ""
     var isRecording = false
     var errorMessage: String?
+    /// Kayıt bittiğinde (otomatik veya elle) söylenen metinle çağrılır
+    @ObservationIgnored var onFinished: ((String) -> Void)?
+    @ObservationIgnored private var silenceTask: Task<Void, Never>?
+    @ObservationIgnored private var hardStopTask: Task<Void, Never>?
+
+    /// Konuşmacı sustuktan sonra kaydı otomatik durdurur
+    private func armSilence(after seconds: Double) {
+        silenceTask?.cancel()
+        silenceTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            self?.stop()
+        }
+    }
 
     private let audioEngine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -82,11 +96,23 @@ final class SpeechRecognizer {
             try audioEngine.start()
             transcript = ""
             isRecording = true
+            SoundFX.play(.micOn)
+            // Hiç konuşulmazsa 7 sn, her durumda en fazla 20 sn sonra dur
+            armSilence(after: 7)
+            hardStopTask?.cancel()
+            hardStopTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(20))
+                guard !Task.isCancelled else { return }
+                self?.stop()
+            }
 
             task = recognizer.recognitionTask(with: request) { [weak self] result, error in
                 Task { @MainActor in
-                    guard let self else { return }
-                    if let result { self.transcript = result.bestTranscription.formattedString }
+                    guard let self, self.isRecording else { return }
+                    if let result {
+                        let text = result.bestTranscription.formattedString
+                        if text != self.transcript { self.transcript = text; self.armSilence(after: 1.4) }
+                    }
                     if error != nil || (result?.isFinal ?? false) { self.stop() }
                 }
             }
@@ -97,6 +123,9 @@ final class SpeechRecognizer {
     }
 
     func stop() {
+        silenceTask?.cancel(); silenceTask = nil
+        hardStopTask?.cancel(); hardStopTask = nil
+        let wasRecording = isRecording
         if audioEngine.isRunning { audioEngine.stop() }
         audioEngine.inputNode.removeTap(onBus: 0)
         request?.endAudio()
@@ -104,6 +133,11 @@ final class SpeechRecognizer {
         request = nil
         task = nil
         isRecording = false
+        guard wasRecording else { return }
+        // Kayıt oturumunu bırak ki seslendirme ve efektler normal hoparlörden çalsın
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        SoundFX.play(.micOff)
+        onFinished?(transcript)
     }
 }
 

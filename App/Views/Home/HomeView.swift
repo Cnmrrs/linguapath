@@ -26,7 +26,10 @@ struct HomeView: View {
             .background(Color.groupedBackground)
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .bottom) { startButton }
-            .task { await app.loadDailyMotivation() }
+            .task {
+                app.prefetchNextLesson(delay: 2)
+                await app.loadDailyMotivation()
+            }
             .refreshable { app.syncShared() }
         }
     }
@@ -113,10 +116,10 @@ struct HomeView: View {
     private var nextLessonSection: some View {
         if app.plan == nil && app.isRegeneratingPlan, let p = app.profile {
             VStack(spacing: 10) {
-                ProgressView().controlSize(.large)
                 Text(T("\(p.target.localizedName) planın hazırlanıyor…", "Building your \(p.target.localizedName) plan…")).font(.headline)
                 Text(T("Seviyene göre, en baştan öğreterek ilerleyen bir plan.", "A plan matched to your level that teaches from the ground up."))
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                TimedProgressBar(estimate: 12)
             }
             .frame(maxWidth: .infinity)
             .card(padding: 24)

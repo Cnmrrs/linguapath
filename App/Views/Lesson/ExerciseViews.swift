@@ -5,6 +5,8 @@ struct ExerciseContainer: View {
     let target: TargetLanguage
     @Binding var response: ExerciseResponse?
     let locked: Bool
+    /// Konuşma bitince otomatik kontrol için
+    var onSubmit: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -50,7 +52,7 @@ struct ExerciseContainer: View {
                 ListeningExerciseView(sentence: exercise.prompt, target: target, response: $response, locked: locked)
                 LatinInputHint(target: target)
             case .speaking:
-                SpeakingExerciseView(prompt: exercise.prompt, target: target, response: $response, locked: locked)
+                SpeakingExerciseView(prompt: exercise.prompt, target: target, response: $response, locked: locked, onSubmit: onSubmit)
             case .writing:
                 WritingExerciseView(prompt: exercise.prompt, response: $response, locked: locked)
                 LatinInputHint(target: target)
@@ -177,6 +179,7 @@ struct ChoiceExerciseView: View {
             ForEach(Array(options.enumerated()), id: \.offset) { index, option in
                 SelectableCard(selected: selected == option) {
                     guard !locked else { return }
+                    SoundFX.play(.select)
                     response = .choice(option)
                 } content: {
                     HStack(spacing: 12) {
@@ -258,6 +261,7 @@ struct ReorderExerciseView: View {
                         chip(word, filled: false) {
                             guard !locked else { return }
                             Haptics.tap()
+                            SoundFX.play(.tap)
                             picked.append(i)
                             update()
                         }
@@ -404,6 +408,7 @@ struct SpeakingExerciseView: View {
     let target: TargetLanguage
     @Binding var response: ExerciseResponse?
     let locked: Bool
+    var onSubmit: (() -> Void)? = nil
     @State private var recognizer = SpeechRecognizer()
     @State private var pulse = false
 
@@ -458,7 +463,15 @@ struct SpeakingExerciseView: View {
             if response != .skipped { response = v.isEmpty ? nil : .text(v) }
         }
         .onChange(of: locked) { _, isLocked in if isLocked { recognizer.stop() } }
-        .onDisappear { recognizer.stop() }
+        .onAppear {
+            // Konuşma bitince (sessizlikte otomatik durur) söylenen metni kontrol et
+            recognizer.onFinished = { text in
+                guard !locked, !text.trimmingCharacters(in: .whitespaces).isEmpty, response != .skipped else { return }
+                response = .text(text)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { onSubmit?() }
+            }
+        }
+        .onDisappear { recognizer.onFinished = nil; recognizer.stop() }
     }
 }
 

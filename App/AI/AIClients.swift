@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 // MARK: - Sağlayıcılar
 
@@ -108,10 +109,34 @@ enum AIClientFactory {
     }
 }
 
+// MARK: - Etkinlik (üstteki ince yükleme çubuğu için)
+
+@MainActor
+@Observable
+final class AIActivity {
+    static let shared = AIActivity()
+    private(set) var pending = 0
+    var isBusy: Bool { pending > 0 }
+    func begin() { pending += 1 }
+    func end() { pending = max(0, pending - 1) }
+}
+
 // MARK: - HTTP
 
 enum HTTP {
     static func send(_ request: URLRequest) async throws -> [String: Any] {
+        await AIActivity.shared.begin()
+        do {
+            let result = try await sendRaw(request)
+            await AIActivity.shared.end()
+            return result
+        } catch {
+            await AIActivity.shared.end()
+            throw error
+        }
+    }
+
+    private static func sendRaw(_ request: URLRequest) async throws -> [String: Any] {
         var request = request
         request.timeoutInterval = 120
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -181,6 +206,9 @@ struct OpenAIClient: AIClient {
             "max_completion_tokens": maxTokens
         ]
         if expectJSON { body["response_format"] = ["type": "json_object"] }
+        // gpt-5 ailesi akıl yürütme modelleri: hız için en düşük akıl yürütme
+        if model.hasPrefix("gpt-5") { body["reasoning_effort"] = "minimal" }
+        else if model.range(of: "^o[0-9]", options: .regularExpression) != nil { body["reasoning_effort"] = "low" }
         let req = try HTTP.jsonRequest(
             url: URL(string: "https://api.openai.com/v1/chat/completions")!,
             headers: ["Authorization": "Bearer \(apiKey)"],
@@ -203,6 +231,8 @@ struct GeminiClient: AIClient {
     func complete(system: String, messages: [AIMessage], expectJSON: Bool, maxTokens: Int) async throws -> String {
         var config: [String: Any] = ["maxOutputTokens": maxTokens]
         if expectJSON { config["responseMimeType"] = "application/json" }
+        // Gemini 2.5: düşünmeyi kapat (Pro'da kapatılamaz, en düşük bütçe)
+        if model.contains("gemini-2.5") { config["thinkingConfig"] = ["thinkingBudget": model.contains("pro") ? 128 : 0] }
         let body: [String: Any] = [
             "systemInstruction": ["parts": [["text": expectJSON ? system + jsonOnlyInstruction : system]]],
             "contents": messages.map { m -> [String: Any] in ["role": m.role == .user ? "user" : "model", "parts": [["text": m.content]]] },

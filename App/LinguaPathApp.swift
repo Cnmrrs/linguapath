@@ -10,6 +10,7 @@ struct LinguaPathApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .overlay(alignment: .top) { NetworkActivityBar() }
                 .environment(appState)
                 .environment(router)
                 .onOpenURL { router.handle($0) }

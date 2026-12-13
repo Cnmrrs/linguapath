@@ -184,6 +184,7 @@ struct TutorChatView: View {
         recognizer.stop()
         input = ""
         messages.append(ChatMessage(isUser: true, text: text))
+        SoundFX.play(.send)
         userMessageCount += 1
         await requestReply()
     }
@@ -203,6 +204,7 @@ struct TutorChatView: View {
                 messages[lastUser].correction = correction
             }
             messages.append(ChatMessage(isUser: false, text: turn.reply, translation: turn.translation))
+            SoundFX.play(.receive)
             if autoSpeak { Speaker.shared.speak(turn.reply, language: target) }
         } catch {
             errorText = error.localizedDescription

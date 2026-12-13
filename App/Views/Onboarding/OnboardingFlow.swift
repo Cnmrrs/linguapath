@@ -453,13 +453,14 @@ private struct GeneratingStep: View {
             }
             Text(T("Kişisel planın hazırlanıyor", "Building your personal plan")).font(.title2.bold())
             Text(tips[tipIndex]).foregroundStyle(.secondary).id(tipIndex).transition(.opacity)
+            TimedProgressBar(estimate: 12).padding(.horizontal, 24)
         }
         .frame(maxWidth: .infinity)
         .onAppear { rotate = true }
         .task {
             let ticker = Task {
                 while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(2.2))
+                    try? await Task.sleep(for: .seconds(2.0))
                     withAnimation { tipIndex = min(tipIndex + 1, tips.count - 1) }
                 }
             }

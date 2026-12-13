@@ -55,8 +55,9 @@ final class LessonViewModel {
         guard let profile = app.profile else { return }
         phase = .loading
         do {
-            let c = try await AIService.shared.generateLesson(spec: spec, profile: profile, mistakes: app.progress.recentMistakes)
+            let c = try await app.lessonContent(for: spec)
             content = c
+            SoundFX.play(.ready)
             if let word = c.vocabulary.randomElement() { app.setWordOfDay(word) }
             phase = .intro
         } catch {
@@ -68,6 +69,7 @@ final class LessonViewModel {
         startedAt = Date()
         index = 0
         phase = .exercises
+        SoundFX.play(.start)
         if let profile = app.profile {
             LiveActivityManager.shared.startLesson(title: spec.title, flag: profile.target.flag, skillIcon: spec.skill.icon,
                                                    total: exercises.count, streak: app.currentStreak)
@@ -77,6 +79,7 @@ final class LessonViewModel {
     func check(app: AppState) async {
         guard let ex = current, let profile = app.profile else { return }
         if ex.isTeaching {
+            SoundFX.play(.learn)
             next(app: app)
             return
         }
@@ -88,11 +91,15 @@ final class LessonViewModel {
                 correctCount += 1
                 combo += 1
                 Haptics.success()
+                SoundFX.play(combo >= 3 && combo % 3 == 0 ? .combo : .correct)
             } else {
                 combo = 0
                 mistakes.append(ex.mistakeSummary)
                 Haptics.error()
+                SoundFX.play(.wrong)
             }
+        } else {
+            SoundFX.play(.tap)
         }
         if ex.type == .writing { writingDone += 1 }
         if ex.type == .speaking, response != .skipped { speakingDone += 1 }
@@ -122,6 +129,8 @@ final class LessonViewModel {
                                       mistakes: mistakes, writingDone: writingDone, speakingDone: speakingDone)
         LiveActivityManager.shared.endLesson(xp: reward.xp, streak: reward.streak)
         phase = .finished(reward)
+        SoundFX.play(.complete)
+        app.prefetchNextLesson(delay: 2.5)
     }
 
     func abandon() {

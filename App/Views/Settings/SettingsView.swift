@@ -4,6 +4,7 @@ struct SettingsView: View {
     @Environment(AppState.self) private var app
     @State private var confirmReset = false
     @State private var reminder = Date()
+    @AppStorage("lp-sfx") private var soundEffects = true
 
     var body: some View {
         NavigationStack {
@@ -104,6 +105,15 @@ struct SettingsView: View {
                     }
 
                     AppearanceSection()
+
+                    Section {
+                        Toggle(isOn: $soundEffects) {
+                            Label(T("Ses efektleri", "Sound effects"), systemImage: "speaker.wave.2.fill")
+                        }
+                        .onChange(of: soundEffects) { _, on in if on { SoundFX.play(.select) } }
+                    } footer: {
+                        Text(T("Doğru, yanlış, ders bitti ve mikrofon sesleri.", "Sounds for correct, wrong, lesson complete and the mic."))
+                    }
 
                     Section(T("Siri & Widget", "Siri & Widgets")) {
                         Label(T("\"Hey Siri, LinguaPath dersimi başlat\"", "\"Hey Siri, start my lesson in LinguaPath\""), systemImage: "mic.fill")

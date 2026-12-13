@@ -134,3 +134,58 @@ struct LearnCardView: View {
         }
     }
 }
+
+// MARK: - Yükleme çubukları
+
+/// Tahmini süreye göre ilerleyen çubuk (1 - e^(-t/τ)); iş bitince görünüm kalkar.
+struct TimedProgressBar: View {
+    /// Tahmini süre (saniye)
+    var estimate: Double = 12
+    @State private var start = Date()
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.1)) { context in
+            let t = context.date.timeIntervalSince(start)
+            let p = min(0.97, 0.04 + (1 - exp(-t / (estimate / 2.2))) * 0.93)
+            HStack(spacing: 10) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.fill2)
+                        Capsule().fill(Color.accentFill)
+                            .frame(width: max(8, geo.size.width * p))
+                            .animation(.linear(duration: 0.2), value: p)
+                    }
+                }
+                .frame(height: 8)
+                Text("%\(Int(p * 100))").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                    .frame(minWidth: 40, alignment: .trailing)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(T("Yükleniyor", "Loading"))
+            .accessibilityValue("\(Int(p * 100))%")
+        }
+        .frame(maxWidth: 320)
+    }
+}
+
+/// Herhangi bir yapay zekâ isteği sürerken ekranın üstünde kayan ince çubuk
+struct NetworkActivityBar: View {
+    @State private var activity = AIActivity.shared
+    @State private var phase = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geo in
+            Capsule().fill(Color.accentFill)
+                .frame(width: reduceMotion ? geo.size.width : geo.size.width * 0.4, height: 3)
+                .offset(x: reduceMotion ? 0 : (phase ? geo.size.width : -geo.size.width * 0.4))
+                .animation(reduceMotion ? nil : .easeInOut(duration: 1.1).repeatForever(autoreverses: false), value: phase)
+                .onAppear { phase = true }
+        }
+        .frame(height: 3)
+        .opacity(activity.isBusy ? 1 : 0)
+        .animation(.easeInOut(duration: 0.2), value: activity.isBusy)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
